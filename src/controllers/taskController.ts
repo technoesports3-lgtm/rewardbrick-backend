@@ -101,6 +101,7 @@ export const TaskController = {
                         offer_type: task.provider_name,
                         offer_virtual_currency: task.reward_coins,
                         offer_image: task.image_url,
+                        offer_video: task.video_url,
                         offer_link: task.offer_url,
                         open_in: task.open_in || 'auto',
                         task_type: 'external',

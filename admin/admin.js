@@ -239,11 +239,12 @@
     ]);
     state.providers = providers.providers;
     content.innerHTML = `
-      <div class="page-heading"><div><h2>Tasks &amp; rewards</h2><p>Manage offer links and the coin amounts displayed in the app.</p></div>
+      <div class="page-heading"><div><h2>Tasks &amp; rewards</h2><p>Manage manual offers here. Live AdMantum offers appear automatically; adjust their tracking and reward under Providers.</p></div>
       <button id="add-task" class="button primary">Add task</button></div>
       <section class="panel"><div class="panel-head"><h3>Admin-managed offers</h3><span class="badge">${number(data.tasks.length)} offers</span></div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Provider</th><th>Open in</th><th>Reward</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${data.tasks.map((task) => `<tr>
-        <td><strong>${escapeHtml(task.title)}</strong><span class="subline">${escapeHtml(task.offer_url)}</span></td>
+        <td><strong>${escapeHtml(task.title)}</strong><span class="subline">${escapeHtml(task.offer_url)}</span>
+          ${task.video_url ? `<span class="subline">YouTube video configured</span>` : ""}</td>
         <td>${escapeHtml(task.provider_name)}</td><td>${escapeHtml(task.open_in || "auto")}</td><td>${number(task.reward_coins)} coins</td>
         <td><span class="badge ${task.is_active ? "" : "off"}">${task.is_active ? "Active" : "Paused"}</span></td>
         <td><button class="button small-button" data-edit-task="${task.id}">Edit</button></td>
@@ -742,6 +743,7 @@
     taskForm.elements.provider_name.value = task?.provider_name || state.providers[0]?.provider_name || "";
     taskForm.elements.offer_url.value = task?.offer_url || "";
     taskForm.elements.image_url.value = task?.image_url || "";
+    taskForm.elements.video_url.value = task?.video_url || "";
     taskForm.elements.open_in.value = task?.open_in || "auto";
     taskForm.elements.reward_coins.value = task?.reward_coins ?? 0;
     taskForm.elements.is_active.checked = task?.is_active ?? true;
@@ -962,6 +964,7 @@
       provider_name: values.get("provider_name"),
       offer_url: values.get("offer_url"),
       image_url: values.get("image_url"),
+      video_url: values.get("video_url"),
       open_in: values.get("open_in"),
       reward_coins: Number(values.get("reward_coins")),
       is_active: taskForm.elements.is_active.checked,

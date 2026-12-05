@@ -46,6 +46,33 @@ const validWebUrl = (value: unknown): value is string => {
 const validOptionalWebUrl = (value: unknown): value is string =>
     value === '' || value == null || validWebUrl(value);
 
+const validYouTubeUrl = (value: unknown): value is string => {
+    if (!validWebUrl(value)) return false;
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    let videoId: string | null = null;
+    if (host === 'youtu.be') {
+        videoId = url.pathname.split('/').filter(Boolean)[0] ?? null;
+    } else if ([
+        'youtube.com',
+        'www.youtube.com',
+        'm.youtube.com',
+        'youtube-nocookie.com',
+        'www.youtube-nocookie.com',
+    ].includes(host)) {
+        if (url.pathname === '/watch') {
+            videoId = url.searchParams.get('v');
+        } else {
+            const segments = url.pathname.split('/').filter(Boolean);
+            if (segments.length >= 2 &&
+                ['embed', 'shorts', 'live'].includes(segments[0])) {
+                videoId = segments[1];
+            }
+        }
+    }
+    return videoId !== null && /^[A-Za-z0-9_-]{11}$/.test(videoId);
+};
+
 const getLegacyTaskColumns = async (): Promise<{
     id: string;
     title: string | null;
@@ -1074,7 +1101,8 @@ export const AdminController = {
     listTasks: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
-                `SELECT id, title, description, provider_name, offer_url, image_url, open_in,
+                `SELECT id, title, description, provider_name, offer_url, image_url,
+                        video_url, open_in,
                         reward_coins, is_active, created_at, updated_at
                  FROM admin_managed_tasks
                  ORDER BY created_at DESC`
@@ -1192,12 +1220,22 @@ export const AdminController = {
 
     saveTask: async (req: Request, res: Response) => {
         const id = req.params.taskId ? Number(req.params.taskId) : null;
-        const { title, description, provider_name, offer_url, image_url, reward_coins, is_active } = req.body ?? {};
+        const {
+            title,
+            description,
+            provider_name,
+            offer_url,
+            image_url,
+            video_url,
+            reward_coins,
+            is_active,
+        } = req.body ?? {};
         const openIn = typeof req.body?.open_in === 'string' ? req.body.open_in : 'auto';
         const safeTitle = typeof title === 'string' ? title.trim() : '';
         const safeDescription = typeof description === 'string' ? description.trim() : '';
         const safeProvider = typeof provider_name === 'string' ? provider_name.trim() : '';
         const safeImageUrl = image_url === '' || image_url == null ? '' : image_url;
+        const safeVideoUrl = video_url === '' || video_url == null ? '' : video_url;
         const safeActive = is_active === undefined ? true : is_active;
 
         if ((id !== null && (!Number.isSafeInteger(id) || id < 1)) ||
@@ -1206,10 +1244,11 @@ export const AdminController = {
             safeProvider.length < 2 || safeProvider.length > 40 ||
             !validWebUrl(offer_url) ||
             (safeImageUrl !== '' && !validWebUrl(safeImageUrl)) ||
+            (safeVideoUrl !== '' && !validYouTubeUrl(safeVideoUrl)) ||
             !['auto', 'play_store', 'browser'].includes(openIn) ||
             !Number.isSafeInteger(reward_coins) || reward_coins < 0 || reward_coins > 1_000_000 ||
             typeof safeActive !== 'boolean') {
-            return res.status(400).json({ status: 'error', message: 'Check task title, HTTPS URLs, provider, reward, and active status.' });
+            return res.status(400).json({ status: 'error', message: 'Check the title, HTTPS task/image links, optional YouTube video, provider, reward, and active status.' });
         }
 
         const client = await pool.connect();
@@ -1227,17 +1266,21 @@ export const AdminController = {
             const saved = id === null
                 ? await client.query(
                     `INSERT INTO admin_managed_tasks
-                        (title, description, provider_name, offer_url, image_url, open_in, reward_coins, is_active)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-                    [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl, openIn, reward_coins, safeActive]
+                        (title, description, provider_name, offer_url, image_url,
+                         video_url, open_in, reward_coins, is_active)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+                    [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
+                        safeVideoUrl, openIn, reward_coins, safeActive]
                 )
                 : await client.query(
                     `UPDATE admin_managed_tasks
                      SET title = $1, description = $2, provider_name = $3,
-                         offer_url = $4, image_url = $5, open_in = $6, reward_coins = $7,
-                         is_active = $8, updated_at = NOW()
-                     WHERE id = $9 RETURNING *`,
-                    [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl, openIn, reward_coins, safeActive, id]
+                         offer_url = $4, image_url = $5, video_url = $6,
+                         open_in = $7, reward_coins = $8, is_active = $9,
+                         updated_at = NOW()
+                     WHERE id = $10 RETURNING *`,
+                    [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
+                        safeVideoUrl, openIn, reward_coins, safeActive, id]
                 );
 
             if (saved.rowCount === 0) {
@@ -1247,6 +1290,7 @@ export const AdminController = {
             await audit(client, id === null ? 'task_created' : 'task_updated', 'task', String(saved.rows[0].id), {
                 title: safeTitle,
                 provider_name: safeProvider,
+                video_url_configured: Boolean(safeVideoUrl),
                 open_in: openIn,
                 reward_coins,
                 is_active: safeActive,

@@ -9,7 +9,7 @@ The admin panel is served by the backend at `/admin` and does not require a sepa
 3. Set the provider postback secrets (`ADMANTUM_POSTBACK_SECRET`, `CPX_RESEARCH_POSTBACK_SECRET`) to the exact secrets configured with those providers. The admin panel can also update these without displaying saved secret values.
 4. For admin image uploads, set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`. Keep the API secret on the backend only. Admin uploads are relayed through the authenticated backend so the browser does not need to contact Cloudinary directly.
 5. For push notifications, create a OneSignal app and set `ONESIGNAL_APP_ID` and `ONESIGNAL_REST_API_KEY` on the backend. The app reads the public App ID from the backend (or can receive it with `--dart-define=ONESIGNAL_APP_ID=<your-app-id>`); configure Android push credentials in OneSignal.
-6. Deploy/restart the backend so the database adds the admin tables, app posters, affiliate posts, redemption catalog, notification history, and required columns.
+6. Deploy/restart the backend so the database adds the admin tables, app posters, affiliate posts, redemption catalog, notification history, and required columns, including the optional offer video URL.
 7. Open `https://<your-backend-host>/admin` over HTTPS and sign in with `ADMIN_PANEL_PASSWORD`.
 
 For local development, copy `.env.example` to `.env`, replace every placeholder with development-only values, then run `npm run dev`. Never commit `.env`.
@@ -18,7 +18,7 @@ For local development, copy `.env.example` to `.env`, replace every placeholder 
 
 - Overview: account, outstanding coin, payout, task and ledger totals.
 - Users: search, suspend/reactivate accounts and make reasoned coin adjustments. Adjustments write both a wallet transaction and an admin audit record. Suspended accounts are blocked by user APIs and offer listing.
-- Tasks & rewards: create/edit/pause admin-managed HTTPS offers, choose auto-detected Play Store or browser routing, and activate/pause legacy database tasks or edit fallback display rewards. Configured providers display their 25% user share; coins are credited only after a provider postback verifies completion.
+- Tasks & rewards: create/edit/pause admin-managed HTTPS offers, add an optional task image and YouTube video, choose auto-detected Play Store or browser routing, and activate/pause legacy database tasks or edit fallback display rewards. Live AdMantum offers are fetched automatically; provider tracking and reward settings are managed in Providers. Configured providers display their 25% user share; coins are credited only after a provider postback verifies completion.
 - Posters: add/edit/reorder/pause/delete home/offers posters, including an optional tap destination. Upload PNG/JPEG/WebP images (up to 10 MB) directly to Cloudinary or enter a publicly reachable HTTPS URL. Only active posters appear in the app, and the panel allows one active poster at a time.
 - Affiliate posts: manage the real title, caption, image and HTTPS tracked link shown on the Affiliate tab. No seeded/demo posts are displayed. Binance campaign links can be published here once approved; never reuse one-time/private codes from screenshots. Binance campaign links can be published here once approved; never reuse one-time/private codes from screenshots.
 - Redeem cards: configure voucher provider, denomination, minimum wallet coins and display order. Conversion is 10 coins = ₹1; standard cards require at least 1,000 coins, while Free Fire/PUBG cards require at least 250 coins.
@@ -34,8 +34,8 @@ The login uses an HttpOnly, SameSite=Strict session cookie, expires after 30 min
 ## Production requirements still needed
 
 - Configure HTTPS, database backups, provider postback URLs/secrets, Cloudinary and OneSignal credentials, and production AdMob IDs. AdSense is for websites; Android app ad inventory must use AdMob.
-- Build Android production releases using your own AdMob app and unit IDs (for example, set `ADMOB_APP_ID` in the build environment and pass both ad unit IDs through `--dart-define`). Set the backend `ADMOB_REWARDED_AD_UNIT_ID` to the same rewarded unit ID. Test IDs are the default and must not be used to serve real traffic.
+- Build Android production releases using your own AdMob app and unit IDs (for example, set `ADMOB_APP_ID` in the build environment and pass the ad unit IDs through `--dart-define`). Test IDs are the default and must not be used to serve real traffic.
 - The app requests push permission on the first signed-in launch; users can also manage it from Profile → **Enable notifications**. Android/iOS push credentials and OneSignal app setup are required before notifications can be delivered.
 - Validate the payout/reward terms with each provider before enabling offers; conversion policy is 10 coins = ₹1.
-- Configure the AdMob rewarded unit's server-side verification callback as `https://<your-backend-host>/api/v1/tasks/admob-ssv`, with reward amount `1` and item `daily_bonus_ad`. The app requests three signed AdMob rewards; the backend verifies Google's ECDSA signature and credits 5 coins (₹0.50) only after three unique valid callbacks. The backend fetches and caches Google's rotating verifier keys for up to 24 hours.
+- The legacy daily-bonus callback and database tables remain for compatibility, but the daily-bonus option is no longer exposed in the app.
 - Current admin access is a single shared owner password, not multi-user admin accounts or role-based approvals.

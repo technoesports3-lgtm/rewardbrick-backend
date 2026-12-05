@@ -28,6 +28,7 @@ export const TaskModel = {
     getManagedTasks: async () => {
         const res = await pool.query(
             `SELECT id, title, description, provider_name, offer_url, image_url,
+                    video_url,
                     reward_coins, is_active
              FROM admin_managed_tasks
              WHERE is_active = TRUE

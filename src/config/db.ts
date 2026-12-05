@@ -88,6 +88,7 @@ export const ensureDatabaseSchema = async () => {
             provider_name TEXT NOT NULL DEFAULT 'custom',
             offer_url TEXT NOT NULL,
             image_url TEXT NOT NULL DEFAULT '',
+            video_url TEXT NOT NULL DEFAULT '',
             open_in TEXT NOT NULL DEFAULT 'auto',
             reward_coins INTEGER NOT NULL DEFAULT 0,
             is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -136,7 +137,8 @@ export const ensureDatabaseSchema = async () => {
         CREATE INDEX IF NOT EXISTS daily_task_submissions_user_day_idx
             ON daily_task_submissions (user_id, task_day DESC);
         ALTER TABLE admin_managed_tasks
-            ADD COLUMN IF NOT EXISTS open_in TEXT NOT NULL DEFAULT 'auto';
+            ADD COLUMN IF NOT EXISTS open_in TEXT NOT NULL DEFAULT 'auto',
+            ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '';
         CREATE TABLE IF NOT EXISTS admin_audit_log (
             id BIGSERIAL PRIMARY KEY,
             action TEXT NOT NULL,
