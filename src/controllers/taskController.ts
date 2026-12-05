@@ -82,7 +82,7 @@ export const TaskController = {
                         return {
                             ...task,
                             offer_virtual_currency: providerName && providerName !== 'internal'
-                                ? userRewardForProvider(providerName)
+                                ? task.reward_coins ?? userRewardForProvider(providerName)
                                 : task.reward_coins ??
                                     task.reward_amount ??
                                     task.offer_virtual_currency ??
@@ -99,8 +99,7 @@ export const TaskController = {
                         offer_title: task.title,
                         offer_description: task.description,
                         offer_type: task.provider_name,
-                        offer_virtual_currency:
-                            userRewardForProvider(String(task.provider_name).toLowerCase()),
+                        offer_virtual_currency: task.reward_coins,
                         offer_image: task.image_url,
                         offer_link: task.offer_url,
                         open_in: task.open_in || 'auto',
@@ -149,16 +148,22 @@ export const TaskController = {
                 return res.status(400).send('0');
             }
 
+            const callbackTaskId = Number(task_id ?? offer_id);
+            const managedTask = Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0
+                ? await TaskModel.getManagedTaskReward(callbackTaskId, providerName)
+                : null;
             const grossRewardCoins = provider.reward_coins !== null && provider.reward_coins !== undefined
                 ? Number(provider.reward_coins)
                 : providerName.toLowerCase() === 'admantum'
                     ? ADMANTUM_GROSS_REWARD_COINS
                     : null;
-            const rewardAmount = grossRewardCoins === null
-                ? 0
-                : Math.floor(grossRewardCoins * USER_REWARD_SHARE);
-            if (grossRewardCoins === null ||
-                !Number.isSafeInteger(grossRewardCoins) ||
+            const rewardAmount = managedTask
+                ? Number(managedTask.reward_coins)
+                : grossRewardCoins === null
+                    ? 0
+                    : Math.floor(grossRewardCoins * USER_REWARD_SHARE);
+            if ((!managedTask && grossRewardCoins === null) ||
+                (!managedTask && !Number.isSafeInteger(grossRewardCoins)) ||
                 !Number.isSafeInteger(rewardAmount) ||
                 rewardAmount <= 0) {
                 return res.status(400).send('0');

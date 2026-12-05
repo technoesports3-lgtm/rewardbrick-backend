@@ -10,13 +10,21 @@
   const bannerForm = document.querySelector("#banner-form");
   const affiliateDialog = document.querySelector("#affiliate-dialog");
   const affiliateForm = document.querySelector("#affiliate-form");
+  const dailyTaskDialog = document.querySelector("#daily-task-dialog");
+  const dailyTaskForm = document.querySelector("#daily-task-form");
+  const userHistoryDialog = document.querySelector("#user-history-dialog");
+  const userHistoryContent = document.querySelector("#user-history-content");
   const redeemCardDialog = document.querySelector("#redeem-card-dialog");
   const redeemCardForm = document.querySelector("#redeem-card-form");
-  const state = { page: "overview", userPage: 1, withdrawalPage: 1, providers: [] };
+  const state = {
+    page: "overview", userPage: 1, withdrawalPage: 1, providers: [],
+    dailySubmissionStatus: "pending",
+  };
   const titles = {
     overview: "Overview",
     users: "Users",
     tasks: "Tasks & rewards",
+    "daily-tasks": "Daily tasks",
     banners: "Posters",
     affiliate: "Affiliate posts",
     "redeem-cards": "Redeem cards",
@@ -135,6 +143,7 @@
           <td>${number(user.wallet_balance)} coins</td><td>${escapeHtml(date(user.created_at))}</td>
           <td><span class="badge ${user.is_active ? "" : "off"}">${user.is_active ? "Active" : "Suspended"}</span></td>
           <td><div class="actions">
+            <button class="button small-button" data-history="${escapeHtml(user.user_id)}">History</button>
             <button class="button small-button" data-adjust="${escapeHtml(user.user_id)}">Adjust coins</button>
             <button class="button small-button ${user.is_active ? "danger" : ""}" data-status="${escapeHtml(user.user_id)}" data-active="${!user.is_active}">${user.is_active ? "Suspend" : "Reactivate"}</button>
           </div></td></tr>`).join("") || `<tr><td colspan="5" class="empty">No matching accounts.</td></tr>`}
@@ -160,6 +169,37 @@
           notify(`Account ${active ? "reactivated" : "suspended"}.`);
           renderUsers().catch(showError);
         } catch (error) { notify(error.message, true); }
+      });
+    });
+    document.querySelectorAll("[data-history]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        userHistoryContent.innerHTML = `<p class="muted">Loading user history…</p>`;
+        userHistoryDialog.showModal();
+        try {
+          const history = await api(`/users/${encodeURIComponent(button.dataset.history)}/history`);
+          const transactions = history.transactions.map((item) => `
+            <tr><td>${escapeHtml(date(item.created_at))}</td>
+              <td>${escapeHtml(item.transaction_type)}</td><td class="linewise">${escapeHtml(item.source || "—")}</td>
+              <td>${number(item.amount)}</td><td>${number(item.balance_after)}</td></tr>`).join("");
+          const submissions = history.task_submissions.map((item) => `
+            <tr><td>${escapeHtml(date(item.task_day))}</td><td>${escapeHtml(item.task_title)}</td>
+              <td><span class="badge ${item.status === "rejected" ? "off" : ""}">${escapeHtml(item.status)}</span></td>
+              <td>${number(item.reward_coins)}</td><td>${item.proof_url ? `<a href="${escapeHtml(item.proof_url)}" target="_blank" rel="noopener noreferrer">Screenshot</a>` : "—"}</td></tr>`).join("");
+          const diamonds = history.diamond_history.map((item) => `
+            <tr><td>${escapeHtml(date(item.created_at))}</td><td>${escapeHtml(item.entry_type)}</td>
+              <td>${number(item.amount)}</td><td>${item.source_month ? escapeHtml(date(item.source_month)) : "—"}</td></tr>`).join("");
+          userHistoryContent.innerHTML = `
+            <p><strong>${escapeHtml(history.user.full_name || "Unnamed user")}</strong>
+              <span class="subline">${escapeHtml(history.user.email || history.user.user_id)} · ${number(history.user.wallet_balance)} coins</span></p>
+            <h3>Wallet transactions</h3><div class="table-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Source</th><th>Coins</th><th>Balance</th></tr></thead>
+              <tbody>${transactions || `<tr><td colspan="5" class="empty">No transactions.</td></tr>`}</tbody></table></div>
+            <h3>Daily task history</h3><div class="table-wrap"><table><thead><tr><th>Day</th><th>Task</th><th>Status</th><th>Coins</th><th>Proof</th></tr></thead>
+              <tbody>${submissions || `<tr><td colspan="5" class="empty">No task submissions.</td></tr>`}</tbody></table></div>
+            <h3>Diamond history</h3><div class="table-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Diamonds</th><th>Month</th></tr></thead>
+              <tbody>${diamonds || `<tr><td colspan="4" class="empty">No diamond activity.</td></tr>`}</tbody></table></div>`;
+        } catch (error) {
+          userHistoryContent.innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+        }
       });
     });
     document.querySelectorAll("[data-adjust]").forEach((button) => {
@@ -252,6 +292,7 @@
           notify("Enter a non-negative whole number of coins.", true);
           return;
         }
+
         try {
           await api(`/tasks/legacy/${encodeURIComponent(button.dataset.legacyReward)}`, {
             method: "PATCH",
@@ -262,6 +303,93 @@
         } catch (error) { notify(error.message, true); }
       });
     });
+  }
+
+  async function renderDailyTasks() {
+    const [taskData, submissionData] = await Promise.all([
+      api("/daily-tasks"),
+      api(`/daily-task-submissions?status=${encodeURIComponent(state.dailySubmissionStatus)}`),
+    ]);
+    content.innerHTML = `
+      <div class="page-heading"><div><h2>Daily tasks &amp; screenshot reviews</h2>
+        <p>Set user-facing coin rewards. Approve proof before coins are credited.</p></div>
+        <button id="add-daily-task" class="button primary">Add daily task</button></div>
+      <section class="panel"><div class="panel-head"><h3>Daily task catalog</h3><span class="badge">${number(taskData.tasks.length)} tasks</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Task</th><th>Reward</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>${taskData.tasks.map((task) => `<tr>
+            <td><strong>${escapeHtml(task.title)}</strong><span class="subline linewise">${escapeHtml(task.description || "")}</span>
+              <a class="subline" href="${escapeHtml(task.task_url)}" target="_blank" rel="noopener noreferrer">Open task link</a>
+              ${task.instruction_video_url ? `<a class="subline" href="${escapeHtml(task.instruction_video_url)}" target="_blank" rel="noopener noreferrer">Instruction video</a>` : ""}
+            </td><td>${number(task.reward_coins)} coins</td><td>${number(task.sort_order)}</td>
+            <td><span class="badge ${task.is_active ? "" : "off"}">${task.is_active ? "Active" : "Paused"}</span></td>
+            <td><button class="button small-button" data-edit-daily-task="${task.id}">Edit</button></td>
+          </tr>`).join("") || `<tr><td colspan="5" class="empty">No daily tasks yet. Add the tasks users can complete.</td></tr>`}</tbody>
+        </table></div></section>
+      <section class="panel"><div class="panel-head"><div><h3>Screenshot submissions</h3>
+        <p class="muted small">Approved rewards are credited immediately; rejected proof can be resubmitted once per day.</p></div>
+        <select id="daily-submission-status" aria-label="Submission status">
+          <option value="pending">Pending</option><option value="all">All</option>
+          <option value="approved">Approved</option><option value="rejected">Rejected</option>
+        </select></div>
+        <div class="table-wrap"><table><thead><tr><th>User</th><th>Task / day</th><th>Proof</th><th>Reward</th><th>Status</th><th>Review</th></tr></thead>
+          <tbody>${submissionData.submissions.map((item) => `<tr>
+            <td><strong>${escapeHtml(item.full_name || "Unnamed user")}</strong>
+              <span class="subline">${escapeHtml(item.email || item.user_id)}</span>
+              <span class="subline">${escapeHtml(item.user_id)}</span></td>
+            <td><strong>${escapeHtml(item.task_title)}</strong><span class="subline">${escapeHtml(date(item.task_day))}</span></td>
+            <td><a href="${escapeHtml(item.proof_url)}" target="_blank" rel="noopener noreferrer">View screenshot</a></td>
+            <td>${number(item.reward_coins)} coins</td>
+            <td><span class="badge ${item.status === "rejected" ? "off" : ""}">${escapeHtml(item.status)}</span>
+              ${item.admin_note ? `<span class="subline linewise">${escapeHtml(item.admin_note)}</span>` : ""}</td>
+            <td>${item.status === "pending" ? `<div class="actions">
+              <button class="button small-button" data-review="${item.id}" data-review-status="approved">Approve</button>
+              <button class="button small-button danger" data-review="${item.id}" data-review-status="rejected">Reject</button>
+            </div>` : "—"}</td>
+          </tr>`).join("") || `<tr><td colspan="6" class="empty">No submissions in this view.</td></tr>`}</tbody>
+        </table></div></section>`;
+    document.querySelector("#daily-submission-status").value = state.dailySubmissionStatus;
+    document.querySelector("#add-daily-task").addEventListener("click", () => openDailyTaskDialog());
+    document.querySelectorAll("[data-edit-daily-task]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const task = taskData.tasks.find((item) => item.id === Number(button.dataset.editDailyTask));
+        if (task) openDailyTaskDialog(task);
+      });
+    });
+    document.querySelector("#daily-submission-status").addEventListener("change", (event) => {
+      state.dailySubmissionStatus = event.currentTarget.value;
+      renderDailyTasks().catch(showError);
+    });
+    document.querySelectorAll("[data-review]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const decision = button.dataset.reviewStatus;
+        const adminNote = decision === "rejected"
+          ? prompt("Reason for rejection (optional):") : "";
+        if (adminNote === null) return;
+        try {
+          const result = await api(`/daily-task-submissions/${button.dataset.review}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: decision, admin_note: adminNote }),
+          });
+          notify(result.message);
+          renderDailyTasks().catch(showError);
+        } catch (error) { notify(error.message, true); }
+      });
+    });
+  }
+
+  function openDailyTaskDialog(task) {
+    dailyTaskForm.reset();
+    dailyTaskForm.elements.id.value = task?.id || "";
+    dailyTaskForm.elements.title.value = task?.title || "";
+    dailyTaskForm.elements.description.value = task?.description || "";
+    dailyTaskForm.elements.task_url.value = task?.task_url || "";
+    dailyTaskForm.elements.instruction_video_url.value = task?.instruction_video_url || "";
+    dailyTaskForm.elements.reward_coins.value = task?.reward_coins ?? 100;
+    dailyTaskForm.elements.sort_order.value = task?.sort_order ?? 0;
+    dailyTaskForm.elements.is_active.checked = task?.is_active ?? true;
+    document.querySelector("#daily-task-dialog-title").textContent =
+      task ? "Edit daily task" : "Add daily task";
+    dailyTaskDialog.showModal();
   }
 
   async function renderWithdrawals() {
@@ -374,7 +502,7 @@
         <button class="button primary" id="add-affiliate-post">Add post</button></div>
       <section class="panel"><div class="table-wrap"><table><thead><tr><th>Post</th><th>Destination</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${posts.map((post) => `<tr>
-        <td><strong>${escapeHtml(post.title)}</strong><span class="subline">${escapeHtml(post.message)}</span>${post.image_url ? `<span class="subline">Image configured</span>` : ""}</td>
+        <td><strong>${escapeHtml(post.title)}</strong><span class="subline linewise">${escapeHtml(post.message)}</span>${post.promo_code ? `<span class="subline">Code: ${escapeHtml(post.promo_code)}</span>` : ""}${post.image_url ? `<span class="subline">Image configured</span>` : ""}</td>
         <td class="audit-details">${escapeHtml(post.destination_url)}</td><td>${number(post.sort_order)}</td>
         <td><span class="badge ${post.is_active ? "" : "off"}">${post.is_active ? "Active" : "Paused"}</span></td>
         <td><div class="actions"><button class="button small-button" data-edit-affiliate="${post.id}">Edit</button><button class="button small-button danger" data-delete-affiliate="${post.id}">Delete</button></div></td>
@@ -404,6 +532,7 @@
     affiliateForm.elements.id.value = post?.id || "";
     affiliateForm.elements.title.value = post?.title || "";
     affiliateForm.elements.message.value = post?.message || "";
+    affiliateForm.elements.promo_code.value = post?.promo_code || "";
     affiliateForm.elements.image_url.value = post?.image_url || "";
     affiliateForm.elements.destination_url.value = post?.destination_url || "";
     affiliateForm.elements.sort_order.value = post?.sort_order ?? 0;
@@ -629,6 +758,7 @@
       overview: renderOverview,
       users: renderUsers,
       tasks: renderTasks,
+      "daily-tasks": renderDailyTasks,
       banners: renderBanners,
       affiliate: renderAffiliatePosts,
       "redeem-cards": renderRedeemCards,
@@ -680,6 +810,12 @@
   );
   document.querySelectorAll("[data-close-redeem-card-dialog]").forEach((button) =>
     button.addEventListener("click", () => redeemCardDialog.close())
+  );
+  document.querySelectorAll("[data-close-daily-task-dialog]").forEach((button) =>
+    button.addEventListener("click", () => dailyTaskDialog.close())
+  );
+  document.querySelectorAll("[data-close-user-history]").forEach((button) =>
+    button.addEventListener("click", () => userHistoryDialog.close())
   );
   document.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
@@ -780,6 +916,7 @@
     const body = {
       title: values.get("title"),
       message: values.get("message"),
+      promo_code: values.get("promo_code"),
       image_url: values.get("image_url"),
       destination_url: values.get("destination_url"),
       sort_order: Number(values.get("sort_order")),
@@ -838,6 +975,30 @@
       dialog.close();
       notify("Task saved. Verify the offer and postback before promoting it.");
       state.page = "tasks";
+      renderPage();
+    } catch (error) { notify(error.message, true); }
+  });
+  dailyTaskForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = new FormData(dailyTaskForm);
+    const body = {
+      title: values.get("title"),
+      description: values.get("description"),
+      task_url: values.get("task_url"),
+      instruction_video_url: values.get("instruction_video_url"),
+      reward_coins: Number(values.get("reward_coins")),
+      sort_order: Number(values.get("sort_order")),
+      is_active: dailyTaskForm.elements.is_active.checked,
+    };
+    const id = dailyTaskForm.elements.id.value;
+    try {
+      await api(id ? `/daily-tasks/${id}` : "/daily-tasks", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+      dailyTaskDialog.close();
+      notify("Daily task saved.");
+      state.page = "daily-tasks";
       renderPage();
     } catch (error) { notify(error.message, true); }
   });

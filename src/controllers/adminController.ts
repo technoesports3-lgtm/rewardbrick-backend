@@ -437,7 +437,7 @@ export const AdminController = {
     listAffiliatePosts: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
-                `SELECT id, title, message, image_url, destination_url, sort_order,
+                `SELECT id, title, message, promo_code, image_url, destination_url, sort_order,
                         is_active, created_at, updated_at
                  FROM affiliate_posts ORDER BY sort_order, id`
             );
@@ -450,13 +450,15 @@ export const AdminController = {
 
     saveAffiliatePost: async (req: Request, res: Response) => {
         const postId = req.params.postId ? Number(req.params.postId) : null;
-        const { title, message, image_url, destination_url, sort_order, is_active } = req.body ?? {};
+        const { title, message, promo_code, image_url, destination_url, sort_order, is_active } = req.body ?? {};
         const safeTitle = typeof title === 'string' ? title.trim() : '';
         const safeMessage = typeof message === 'string' ? message.trim() : '';
+        const safePromoCode = typeof promo_code === 'string' ? promo_code.trim() : '';
         const safeImageUrl = image_url == null ? '' : image_url;
         if ((postId !== null && (!Number.isSafeInteger(postId) || postId < 1)) ||
             safeTitle.length < 2 || safeTitle.length > 120 ||
             safeMessage.length > 2000 ||
+            safePromoCode.length > 120 ||
             !validOptionalWebUrl(safeImageUrl) ||
             !validWebUrl(destination_url) ||
             !Number.isSafeInteger(sort_order) || sort_order < 0 || sort_order > 10000 ||
@@ -473,16 +475,18 @@ export const AdminController = {
             const saved = postId === null
                 ? await client.query(
                     `INSERT INTO affiliate_posts
-                        (title, message, image_url, destination_url, sort_order, is_active)
-                     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-                    [safeTitle, safeMessage, safeImageUrl, destination_url, sort_order, is_active]
+                        (title, message, promo_code, image_url, destination_url, sort_order, is_active)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+                    [safeTitle, safeMessage, safePromoCode, safeImageUrl, destination_url, sort_order, is_active]
                 )
                 : await client.query(
                     `UPDATE affiliate_posts
-                     SET title = $1, message = $2, image_url = $3, destination_url = $4,
-                         sort_order = $5, is_active = $6, updated_at = NOW()
-                     WHERE id = $7 RETURNING *`,
-                    [safeTitle, safeMessage, safeImageUrl, destination_url, sort_order, is_active, postId]
+                     SET title = $1, message = $2, promo_code = $3, image_url = $4,
+                         destination_url = $5, sort_order = $6, is_active = $7,
+                         updated_at = NOW()
+                     WHERE id = $8 RETURNING *`,
+                    [safeTitle, safeMessage, safePromoCode, safeImageUrl,
+                        destination_url, sort_order, is_active, postId]
                 );
             if (saved.rowCount === 0) {
                 await client.query('ROLLBACK');
@@ -491,6 +495,7 @@ export const AdminController = {
             await audit(client, postId === null ? 'affiliate_post_created' : 'affiliate_post_updated',
                 'affiliate_post', String(saved.rows[0].id), {
                     title: safeTitle,
+                    promo_code: safePromoCode,
                     sort_order,
                     is_active,
                 });
@@ -542,7 +547,7 @@ export const AdminController = {
     getPublicAffiliatePosts: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
-                `SELECT id, title, message, image_url, destination_url
+                `SELECT id, title, message, promo_code, image_url, destination_url
                  FROM affiliate_posts
                  WHERE is_active = TRUE
                  ORDER BY sort_order, id`

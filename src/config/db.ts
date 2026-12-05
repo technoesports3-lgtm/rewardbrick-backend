@@ -94,6 +94,47 @@ export const ensureDatabaseSchema = async () => {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE IF NOT EXISTS daily_tasks (
+            id SERIAL PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            task_url TEXT NOT NULL,
+            instruction_video_url TEXT NOT NULL DEFAULT '',
+            reward_coins INTEGER NOT NULL CHECK (reward_coins >= 0),
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS daily_task_submissions (
+            id BIGSERIAL PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            task_id INTEGER NOT NULL REFERENCES daily_tasks(id),
+            task_day DATE NOT NULL,
+            proof_url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected')),
+            admin_note TEXT NOT NULL DEFAULT '',
+            reviewed_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, task_id, task_day)
+        );
+        CREATE TABLE IF NOT EXISTS diamond_wallet_entries (
+            id BIGSERIAL PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            amount INTEGER NOT NULL CHECK (amount <> 0),
+            entry_type TEXT NOT NULL CHECK (entry_type IN ('monthly_award', 'redemption')),
+            source_month DATE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS diamond_monthly_award_once_idx
+            ON diamond_wallet_entries (user_id, source_month)
+            WHERE entry_type = 'monthly_award';
+        CREATE INDEX IF NOT EXISTS daily_task_submissions_review_idx
+            ON daily_task_submissions (status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS daily_task_submissions_user_day_idx
+            ON daily_task_submissions (user_id, task_day DESC);
         ALTER TABLE admin_managed_tasks
             ADD COLUMN IF NOT EXISTS open_in TEXT NOT NULL DEFAULT 'auto';
         CREATE TABLE IF NOT EXISTS admin_audit_log (
@@ -124,6 +165,7 @@ export const ensureDatabaseSchema = async () => {
             id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
             message TEXT NOT NULL DEFAULT '',
+            promo_code TEXT NOT NULL DEFAULT '',
             image_url TEXT NOT NULL DEFAULT '',
             destination_url TEXT NOT NULL,
             sort_order INTEGER NOT NULL DEFAULT 0,
@@ -131,6 +173,8 @@ export const ensureDatabaseSchema = async () => {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE affiliate_posts
+            ADD COLUMN IF NOT EXISTS promo_code TEXT NOT NULL DEFAULT '';
         CREATE TABLE IF NOT EXISTS redeem_cards (
             id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,

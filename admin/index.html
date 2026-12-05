@@ -29,6 +29,7 @@
         <button class="nav-link active" data-page="overview"><span>▦</span> Overview</button>
         <button class="nav-link" data-page="users"><span>♙</span> Users</button>
         <button class="nav-link" data-page="tasks"><span>◇</span> Tasks &amp; rewards</button>
+        <button class="nav-link" data-page="daily-tasks"><span>✓</span> Daily tasks</button>
         <button class="nav-link" data-page="banners"><span>▣</span> Posters</button>
         <button class="nav-link" data-page="affiliate"><span>↗</span> Affiliate posts</button>
         <button class="nav-link" data-page="redeem-cards"><span>▤</span> Redeem cards</button>
@@ -68,6 +69,27 @@
       <div class="dialog-actions"><button class="button quiet" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit">Save task</button></div>
     </form>
   </dialog>
+  <dialog id="daily-task-dialog">
+    <form id="daily-task-form" method="dialog" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">DAILY TASKS</p><h2 id="daily-task-dialog-title">Add daily task</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
+      <input type="hidden" name="id">
+      <label>Task name<input name="title" maxlength="120" required></label>
+      <label>Instructions<textarea name="description" maxlength="2000" rows="4"></textarea></label>
+      <label>Task link (HTTPS)<input name="task_url" type="url" placeholder="https://" required></label>
+      <label>YouTube instruction video (optional)<input name="instruction_video_url" type="url" placeholder="https://"></label>
+      <label>User reward in coins<input name="reward_coins" type="number" min="1" max="1000000" step="1" required></label>
+      <label>Display order<input name="sort_order" type="number" min="0" max="10000" step="1" value="0" required></label>
+      <label class="check-label"><input name="is_active" type="checkbox" checked> Active and visible in the app</label>
+      <p class="muted small">Users upload screenshot proof. Coins are added only after admin approval.</p>
+      <div class="dialog-actions"><button class="button quiet" type="button" data-close-daily-task-dialog>Cancel</button><button class="button primary" type="submit">Save daily task</button></div>
+    </form>
+  </dialog>
+  <dialog id="user-history-dialog">
+    <div class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">ACCOUNT HISTORY</p><h2>User activity</h2></div><button class="icon-button" type="button" data-close-user-history aria-label="Close">×</button></div>
+      <div id="user-history-content"></div>
+    </div>
+  </dialog>
   <dialog id="banner-dialog">
     <form id="banner-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">DASHBOARD CONTENT</p><h2 id="banner-dialog-title">Add card</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
@@ -94,6 +116,7 @@
       <input type="hidden" name="id">
       <label>Post title<input name="title" maxlength="120" required></label>
       <label>Message / caption<textarea name="message" maxlength="2000" rows="4"></textarea></label>
+      <label>Promo code (optional)<input name="promo_code" maxlength="120" placeholder="Enter the code users can copy"></label>
       <label>Product image URL (optional, HTTPS)<input name="image_url" type="url" placeholder="https://"></label>
       <label class="image-upload-field">Upload product image<input type="file" accept="image/png,image/jpeg,image/webp" data-cloudinary-upload data-cloudinary-target="image_url"><span class="upload-status" aria-live="polite">Choose a PNG, JPEG or WebP image to upload.</span></label>
       <label>Affiliate destination URL (HTTPS)<input name="destination_url" type="url" placeholder="https://" required></label>

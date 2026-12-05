@@ -35,6 +35,14 @@ export const TaskModel = {
         );
         return res.rows;
     },
+    getManagedTaskReward: async (taskId: number, providerName: string) => {
+        const res = await pool.query(
+            `SELECT reward_coins FROM admin_managed_tasks
+             WHERE id = $1 AND provider_name = $2 AND is_active = TRUE`,
+            [taskId, providerName]
+        );
+        return res.rows[0] ?? null;
+    },
     recordTaskCompletion: async (userId: string, taskId: string, coins: number, meta: any) => {
         const query = `INSERT INTO user_tasks (user_id, task_id, status, rewarded_coins, postback_meta) VALUES ($1, $2, 'completed', $3, $4) RETURNING *;`;
         const res = await pool.query(query, [userId, taskId, coins, meta]);
