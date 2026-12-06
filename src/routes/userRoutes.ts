@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import { UserController } from '../controllers/userController';
 import { activeUserGuard } from '../middlewares/activeUserGuard';
+import { rateLimit } from '../middlewares/rateLimit';
 
 const router = Router();
 
-router.post('/register', UserController.registerUser);
-router.post('/login', UserController.loginUser);
-router.post('/google-register', UserController.googleRegister);
+const credentialRateLimit = (bucket: string) =>
+    rateLimit({ bucket, limit: 10, windowMs: 15 * 60 * 1000 });
+
+router.post('/register', credentialRateLimit('auth-register'), UserController.registerUser);
+router.post('/login', credentialRateLimit('auth-login'), UserController.loginUser);
+router.post('/google-register', credentialRateLimit('auth-google'), UserController.googleRegister);
 router.use(activeUserGuard);
 router.get('/profile/:userId', UserController.getUserProfile);
 router.get('/stats/:userId', UserController.getUserStats);

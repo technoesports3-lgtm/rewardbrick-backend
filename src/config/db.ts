@@ -22,6 +22,98 @@ export const ensureDatabaseSchema = async () => {
     }
 
     await pool.query(`
+        ALTER TABLE users
+            ADD COLUMN IF NOT EXISTS device_id TEXT,
+            ADD COLUMN IF NOT EXISTS device_name TEXT,
+            ADD COLUMN IF NOT EXISTS device_platform TEXT,
+            ADD COLUMN IF NOT EXISTS device_bound_at TIMESTAMPTZ;
+
+        DO $auth_schema$
+        DECLARE
+            user_id_type TEXT;
+        BEGIN
+            SELECT format_type(a.atttypid, a.atttypmod)
+            INTO user_id_type
+            FROM pg_attribute AS a
+            WHERE a.attrelid = 'users'::regclass
+              AND a.attname = 'user_id'
+              AND NOT a.attisdropped;
+
+            IF user_id_type IS NULL THEN
+                RAISE EXCEPTION 'The users table must have a user_id column before auth schema initialization';
+            END IF;
+
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS user_sessions (
+                    id UUID PRIMARY KEY,
+                    user_id %s NOT NULL,
+                    device_id TEXT NOT NULL,
+                    device_name TEXT NOT NULL DEFAULT '''',
+                    device_model TEXT NOT NULL DEFAULT '''',
+                    platform TEXT NOT NULL DEFAULT '''',
+                    refresh_token_hash TEXT NOT NULL UNIQUE,
+                    ip TEXT NOT NULL DEFAULT '''',
+                    user_agent TEXT NOT NULL DEFAULT '''',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    revoked_at TIMESTAMPTZ,
+                    revoked_reason TEXT
+                )',
+                user_id_type
+            );
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS device_access_attempts (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id %s NOT NULL,
+                    device_id TEXT NOT NULL,
+                    ip TEXT NOT NULL DEFAULT '''',
+                    user_agent TEXT NOT NULL DEFAULT '''',
+                    result TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )',
+                user_id_type
+            );
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS security_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id %s NOT NULL,
+                    event_type TEXT NOT NULL,
+                    details JSONB NOT NULL DEFAULT ''{}''::jsonb,
+                    ip TEXT NOT NULL DEFAULT '''',
+                    user_agent TEXT NOT NULL DEFAULT '''',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )',
+                user_id_type
+            );
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS device_reset_requests (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id %s NOT NULL,
+                    device_id TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '''',
+                    status TEXT NOT NULL DEFAULT ''pending'',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )',
+                user_id_type
+            );
+        END;
+        $auth_schema$;
+
+        CREATE INDEX IF NOT EXISTS user_sessions_user_active_idx
+            ON user_sessions (user_id, expires_at DESC)
+            WHERE revoked_at IS NULL;
+        CREATE INDEX IF NOT EXISTS device_access_attempts_user_created_idx
+            ON device_access_attempts (user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS security_events_user_created_idx
+            ON security_events (user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS device_reset_requests_status_created_idx
+            ON device_reset_requests (status, created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS users_email_case_insensitive_uidx
+            ON users (LOWER(email));
+    `);
+
+    await pool.query(`
         ALTER TABLE tasks
             ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'direct',
             ADD COLUMN IF NOT EXISTS provider_name TEXT DEFAULT 'internal',

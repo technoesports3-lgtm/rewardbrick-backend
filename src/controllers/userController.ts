@@ -1,8 +1,100 @@
 import { Request, Response } from 'express';
+import axios from 'axios';
 import bcrypt from 'bcryptjs';
+import { PoolClient } from 'pg';
 import { UserModel } from '../models/userModel';
 import pool from '../config/db';
 import { randomUUID } from 'crypto';
+import {
+    AuthUserRow,
+    bindDevice,
+    buildAuthResponse,
+    createSession,
+    DeviceInfo,
+    isSecurityBlocked,
+    normalizeEmail,
+    parseDeviceInfo,
+    readDeviceSecurity,
+    recordDeviceAttempt,
+    SECURITY_BLOCKED_MESSAGE,
+} from '../services/authService';
+import { getClientIp, getUserAgent } from '../utils/requestIp';
+import { sendApiError } from '../utils/apiResponse';
+
+const authDeviceFromRequest = (
+    req: Request,
+    res: Response
+): DeviceInfo | null => {
+    const body = req.body && typeof req.body === 'object'
+        ? req.body as Record<string, unknown>
+        : {};
+    const parsedDevice = parseDeviceInfo(body);
+    if (!parsedDevice.ok) {
+        sendApiError(res, 400, 'VALIDATION_ERROR', parsedDevice.message);
+        return null;
+    }
+
+    const rawFlags = body.device_security && typeof body.device_security === 'object' &&
+        !Array.isArray(body.device_security)
+        ? body.device_security as Record<string, unknown>
+        : {};
+    const developerOptions = rawFlags.developer_options ?? rawFlags.developerOptions;
+    const usbDebugging = rawFlags.usb_debugging ?? rawFlags.usbDebugging;
+    if (typeof developerOptions !== 'boolean' || typeof usbDebugging !== 'boolean') {
+        sendApiError(res, 400, 'VALIDATION_ERROR', 'A complete device security status is required.');
+        return null;
+    }
+
+    if (isSecurityBlocked(readDeviceSecurity(rawFlags))) {
+        sendApiError(res, 403, 'DEVICE_SECURITY_BLOCKED', SECURITY_BLOCKED_MESSAGE);
+        return null;
+    }
+
+    return parsedDevice.device;
+};
+
+const issueSessionForLockedUser = async (
+    client: PoolClient,
+    req: Request,
+    user: AuthUserRow,
+    device: DeviceInfo
+): Promise<ReturnType<typeof buildAuthResponse> | null> => {
+    const binding = await bindDevice(client, user, device);
+    if (!binding.ok) {
+        await recordDeviceAttempt(client, {
+            userId: String(user.user_id),
+            deviceId: device.deviceId,
+            ip: getClientIp(req),
+            userAgent: getUserAgent(req),
+            result: 'device_mismatch',
+        });
+        return null;
+    }
+
+    const session = await createSession(client, {
+        userId: String(user.user_id),
+        device,
+        ip: getClientIp(req),
+        userAgent: getUserAgent(req),
+    });
+    await recordDeviceAttempt(client, {
+        userId: String(user.user_id),
+        deviceId: device.deviceId,
+        ip: getClientIp(req),
+        userAgent: getUserAgent(req),
+        result: 'success',
+    });
+    return buildAuthResponse({
+        user,
+        session,
+        device,
+        firstBind: binding.firstBind,
+    });
+};
+
+const isUniqueViolation = (error: unknown): boolean =>
+    Boolean(error && typeof error === 'object' &&
+        'code' in error && (error as { code?: unknown }).code === '23505');
 
 const toNumber = (value: any): number => {
     if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -34,60 +126,126 @@ const rankedEarningsQuery = `
 
 export const UserController = {
     registerUser: async (req: Request, res: Response) => {
+        const body = req.body && typeof req.body === 'object'
+            ? req.body as Record<string, unknown>
+            : {};
+        const device = authDeviceFromRequest(req, res);
+        if (!device) return;
+
+        const email = normalizeEmail(body.email);
+        const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            !fullName || !password) {
+            return sendApiError(res, 400, 'VALIDATION_ERROR', 'A valid email, name, and password are required.');
+        }
+        if (password.length < 6) {
+            return sendApiError(res, 400, 'VALIDATION_ERROR', 'Password must be at least 6 characters.');
+        }
+
+        let client: PoolClient | null = null;
         try {
-            const { email, full_name, password } = req.body;
-
-            if (!email || !full_name || !password) {
-                return res.status(400).json({ status: 'error', message: 'All fields are required!' });
-            }
-            if (password.length < 6) {
-                return res.status(400).json({ status: 'error', message: 'Password must be 6+ characters!' });
-            }
-
-            const existingUser = await UserModel.findByEmail(email);
-            if (existingUser) {
-                return res.status(400).json({ status: 'error', message: 'An account already exists with this email.' });
-            }
-
             const salt = await bcrypt.genSalt(10);
-            const hashedPassword = await bcrypt.hash(password, salt);
+            const passwordHash = await bcrypt.hash(password, salt);
             const referralCode = 'RB' + Math.floor(100000 + Math.random() * 900000);
-
-            const newUser = await UserModel.createUser(email, full_name, referralCode, hashedPassword);
-            return res.status(201).json({ status: 'success', user: newUser });
-        } catch (error: any) {
-            return res.status(500).json({ status: 'error', message: error.message });
+            client = await pool.connect();
+            await client.query('BEGIN');
+            const result = await client.query(
+                `INSERT INTO users (email, full_name, referral_code, password)
+                 VALUES ($1, $2, $3, $4)
+                 RETURNING *`,
+                [email, fullName, referralCode, passwordHash]
+            );
+            const user = result.rows[0] as AuthUserRow;
+            const authResponse = await issueSessionForLockedUser(
+                client,
+                req,
+                user,
+                device
+            );
+            await client.query('COMMIT');
+            if (!authResponse) {
+                return sendApiError(res, 409, 'DEVICE_MISMATCH', 'This account is already linked to another device.');
+            }
+            return res.status(201).json(authResponse);
+        } catch (error) {
+            if (client) await client.query('ROLLBACK').catch(() => undefined);
+            if (isUniqueViolation(error)) {
+                return sendApiError(res, 409, 'ACCOUNT_EXISTS', 'An account already exists with this email.');
+            }
+            console.error('[AUTH] Registration failed:', error);
+            return sendApiError(res, 500, 'SERVER_ERROR', 'Could not create the account.');
+        } finally {
+            client?.release();
         }
     },
 
     loginUser: async (req: Request, res: Response) => {
+        const body = req.body && typeof req.body === 'object'
+            ? req.body as Record<string, unknown>
+            : {};
+        const device = authDeviceFromRequest(req, res);
+        if (!device) return;
+
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!email || !password) {
+            return sendApiError(res, 400, 'VALIDATION_ERROR', 'Email and password are required.');
+        }
+
         try {
-            const { email, password } = req.body;
-
-            if (!email || !password) {
-                return res.status(400).json({ status: 'error', message: 'Email and Password are required!' });
-            }
-
-            const user = await UserModel.findByEmail(email);
+            const userResult = await pool.query(
+                'SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1',
+                [email]
+            );
+            const user = userResult.rows[0];
             if (!user) {
-                return res.status(404).json({ status: 'error', message: 'User not found!' });
+                return sendApiError(res, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
             }
 
-            const isMatch = await bcrypt.compare(password, user.password);
+            const isMatch = await bcrypt.compare(password, String(user.password ?? ''));
             if (!isMatch) {
-                return res.status(401).json({ status: 'error', message: 'Invalid Credentials!' });
+                return sendApiError(res, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
             }
 
             if (user.is_active === false) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: 'This account is currently suspended. Please contact support.',
-                });
+                return sendApiError(res, 403, 'ACCOUNT_SUSPENDED', 'This account is currently suspended.');
             }
 
-            return res.status(200).json({ status: 'success', user });
-        } catch (error: any) {
-            return res.status(500).json({ status: 'error', message: 'Server Login Error' });
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const lockedResult = await client.query(
+                    'SELECT * FROM users WHERE user_id = $1 FOR UPDATE',
+                    [user.user_id]
+                );
+                const lockedUser = lockedResult.rows[0] as AuthUserRow | undefined;
+                if (!lockedUser || lockedUser.is_active === false) {
+                    await client.query('ROLLBACK');
+                    return sendApiError(res, 403, 'ACCOUNT_SUSPENDED', 'This account is currently unavailable.');
+                }
+
+                const authResponse = await issueSessionForLockedUser(
+                    client,
+                    req,
+                    lockedUser,
+                    device
+                );
+                await client.query('COMMIT');
+                if (!authResponse) {
+                    return sendApiError(res, 409, 'DEVICE_MISMATCH',
+                        'This account is already linked to another device. Contact support to reset the binding.');
+                }
+                return res.status(200).json(authResponse);
+            } catch (error) {
+                await client.query('ROLLBACK').catch(() => undefined);
+                throw error;
+            } finally {
+                client.release();
+            }
+        } catch (error) {
+            console.error('[AUTH] Login failed:', error);
+            return sendApiError(res, 500, 'SERVER_ERROR', 'Could not sign in.');
         }
     },
 
@@ -284,30 +442,96 @@ export const UserController = {
     },
 
     googleRegister: async (req: Request, res: Response) => {
+        const body = req.body && typeof req.body === 'object'
+            ? req.body as Record<string, unknown>
+            : {};
+        const device = authDeviceFromRequest(req, res);
+        if (!device) return;
+
+        const idToken = typeof body.id_token === 'string' ? body.id_token.trim() : '';
+        const clientId = (process.env.GOOGLE_CLIENT_ID ?? '').trim();
+        if (!idToken || idToken.length > 8192) {
+            return sendApiError(res, 400, 'VALIDATION_ERROR', 'A valid Google ID token is required.');
+        }
+        if (!clientId) {
+            return sendApiError(res, 503, 'GOOGLE_AUTH_NOT_CONFIGURED',
+                'Google sign-in is not configured on the server.');
+        }
+
+        let claims: Record<string, unknown>;
         try {
-            const { name, email } = req.body;
+            const verification = await axios.get<Record<string, unknown>>(
+                'https://oauth2.googleapis.com/tokeninfo',
+                { params: { id_token: idToken }, timeout: 5000 }
+            );
+            claims = verification.data;
+        } catch (error) {
+            if (axios.isAxiosError(error) && error.response?.status === 400) {
+                return sendApiError(res, 401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not verify your account.');
+            }
+            console.error('[AUTH] Google token verification failed:', error);
+            return sendApiError(res, 503, 'GOOGLE_VERIFICATION_UNAVAILABLE',
+                'Google sign-in is temporarily unavailable. Please try again.');
+        }
 
-            let user = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+        const email = normalizeEmail(claims.email);
+        const issuer = claims.iss;
+        const verifiedEmail = claims.email_verified === true ||
+            claims.email_verified === 'true';
+        if (claims.aud !== clientId ||
+            (issuer !== 'accounts.google.com' && issuer !== 'https://accounts.google.com') ||
+            typeof claims.sub !== 'string' || !claims.sub ||
+            !verifiedEmail ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return sendApiError(res, 401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not verify your account.');
+        }
 
-            if (user.rows.length === 0) {
-                const refCode = 'RB' + Math.floor(Math.random() * 900000);
-                const newUser = await pool.query(
-                    'INSERT INTO users (full_name, email, referral_code) VALUES ($1, $2, $3) RETURNING *',
-                    [name, email, refCode]
+        const fullName = typeof claims.name === 'string' && claims.name.trim()
+            ? claims.name.trim().slice(0, 120)
+            : (typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '');
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [email]);
+            let userResult = await client.query(
+                'SELECT * FROM users WHERE LOWER(email) = $1 FOR UPDATE',
+                [email]
+            );
+            if (!userResult.rows[0]) {
+                const referralCode = 'RB' + Math.floor(100000 + Math.random() * 900000);
+                userResult = await client.query(
+                    `INSERT INTO users (full_name, email, referral_code)
+                     VALUES ($1, $2, $3)
+                     RETURNING *`,
+                    [fullName || email.split('@')[0], email, referralCode]
                 );
-                user = newUser;
             }
 
-            if (user.rows[0].is_active === false) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: 'This account is currently suspended. Please contact support.',
-                });
+            const user = userResult.rows[0] as AuthUserRow;
+            if (user.is_active === false) {
+                await client.query('ROLLBACK');
+                return sendApiError(res, 403, 'ACCOUNT_SUSPENDED',
+                    'This account is currently suspended. Please contact support.');
             }
 
-            return res.status(200).json({ status: 'success', user: user.rows[0] });
-        } catch (e: any) {
-            return res.status(500).json({ status: 'error', message: e.message });
+            const authResponse = await issueSessionForLockedUser(
+                client,
+                req,
+                user,
+                device
+            );
+            await client.query('COMMIT');
+            if (!authResponse) {
+                return sendApiError(res, 409, 'DEVICE_MISMATCH',
+                    'This account is already linked to another device. Contact support to reset the binding.');
+            }
+            return res.status(200).json(authResponse);
+        } catch (error) {
+            if (client) await client.query('ROLLBACK').catch(() => undefined);
+            console.error('[AUTH] Google sign-in failed:', error);
+            return sendApiError(res, 500, 'SERVER_ERROR', 'Could not complete Google sign-in.');
+        } finally {
+            client?.release();
         }
     },
 
