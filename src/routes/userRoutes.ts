@@ -8,8 +8,6 @@ const router = Router();
 const credentialRateLimit = (bucket: string) =>
     rateLimit({ bucket, limit: 10, windowMs: 15 * 60 * 1000 });
 
-router.post('/register', credentialRateLimit('auth-register'), UserController.registerUser);
-router.post('/login', credentialRateLimit('auth-login'), UserController.loginUser);
 router.post('/google-register', credentialRateLimit('auth-google'), UserController.googleRegister);
 router.use(activeUserGuard);
 router.get('/profile/:userId', UserController.getUserProfile);

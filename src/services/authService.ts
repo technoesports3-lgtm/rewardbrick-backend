@@ -174,6 +174,23 @@ export const bindDevice = async (
     user: AuthUserRow,
     device: DeviceInfo
 ): Promise<{ ok: true; firstBind: boolean } | { ok: false }> => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `rewardbrick-device:${device.deviceId}`,
+    ]);
+
+    const deviceOwner = await client.query(
+        `SELECT user_id
+         FROM users
+         WHERE device_id = $1
+         ORDER BY device_bound_at ASC NULLS LAST, user_id ASC
+         LIMIT 1`,
+        [device.deviceId]
+    );
+    if (deviceOwner.rows[0] &&
+        String(deviceOwner.rows[0].user_id) !== String(user.user_id)) {
+        return { ok: false };
+    }
+
     const existingDeviceId = user.device_id ? String(user.device_id).trim() : '';
     if (existingDeviceId && existingDeviceId !== device.deviceId) {
         return { ok: false };
@@ -261,7 +278,7 @@ export const buildAuthResponse = (params: {
 });
 
 export const DEVICE_MISMATCH_MESSAGE =
-    'This account is already linked to another device. For security, one account can only be used on one device. Contact support to reset your device.';
+    'This account or device is already linked to a different account or device. For security, only one account can be used on this device. Contact support if you need to reset the device binding.';
 
 export const SECURITY_BLOCKED_MESSAGE =
     'Developer options or USB debugging detected. Disable them before signing in.';

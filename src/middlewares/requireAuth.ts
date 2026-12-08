@@ -21,8 +21,6 @@ const sessionCache = new Map<string, CachedSession>();
 const lastSeenTouched = new Map<string, number>();
 
 const PUBLIC_PATHS: RegExp[] = [
-    /^\/users\/register\/?$/i,
-    /^\/users\/login\/?$/i,
     /^\/users\/google-register\/?$/i,
     /^\/auth\/refresh\/?$/i,
     /^\/dashboard\/(notification-config|banners|affiliate-posts|redeem-cards|app-content)\/?$/i,
@@ -31,7 +29,7 @@ const PUBLIC_PATHS: RegExp[] = [
     /^\/health\/?$/i,
 ];
 
-/** Health, credential endpoints and provider postbacks must stay unauthenticated. */
+/** Health, Google authentication and provider postbacks must stay unauthenticated. */
 export const isPublicApiPath = (path: string): boolean =>
     PUBLIC_PATHS.some((pattern) => pattern.test(path));
 
