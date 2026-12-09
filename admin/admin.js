@@ -609,7 +609,7 @@
         notify(
           recipients > 0
             ? `${result.message} Recipients: ${number(recipients)}.`
-            : "OneSignal accepted the message but matched 0 subscribed devices. Check the App ID above and device subscription in OneSignal.",
+            : `OneSignal accepted the message but found no subscribers for App ID ${data.app_id}. Confirm this matches the app in OneSignal and that the phone has enabled notifications for RewardBrick.`,
           recipients === 0
         );
         renderNotifications().catch(showError);
