@@ -174,31 +174,60 @@ export const DailyTaskController = {
             if (!user.rows[0].is_active) {
                 return res.status(403).json({ status: 'error', message: 'This account is currently suspended.' });
             }
+            let targetTask = await pool.query(
+                `SELECT id FROM daily_tasks
+                 WHERE (id = $1 OR source_task_id = $1)
+                 ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END
+                 LIMIT 1`,
+                [taskId]
+            );
+            if (targetTask.rowCount === 0) {
+                const managed = await pool.query(
+                    `SELECT id, title, description, offer_url, video_url, image_url,
+                            reward_coins, COALESCE(show_in_daily_tasks, FALSE) AS show_in_daily_tasks
+                     FROM admin_managed_tasks WHERE id = $1 AND is_active = TRUE LIMIT 1`,
+                    [taskId]
+                );
+                if (managed.rowCount && managed.rowCount > 0) {
+                    const row = managed.rows[0];
+                    targetTask = await pool.query(
+                        `INSERT INTO daily_tasks
+                            (title, description, task_url, instruction_video_url, image_url,
+                             reward_coins, sort_order, is_active, source_task_id)
+                         VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8)
+                         RETURNING id`,
+                        [
+                            row.title,
+                            row.description ?? '',
+                            row.offer_url,
+                            row.video_url ?? '',
+                            row.image_url ?? '',
+                            Number(row.reward_coins) || 0,
+                            Boolean(row.show_in_daily_tasks),
+                            row.id,
+                        ]
+                    );
+                }
+            }
+            const resolvedTaskId = targetTask.rows[0]?.id;
+            if (!resolvedTaskId) {
+                return res.status(404).json({ status: 'error', message: 'This daily task is unavailable.' });
+            }
             const result = await pool.query(
                 `INSERT INTO daily_task_submissions (user_id, task_id, task_day, proof_url)
-                 SELECT $1, id, CURRENT_DATE, $3
-                 FROM daily_tasks
-                 WHERE (id = $2 OR source_task_id = $2)
-                 ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
-                 LIMIT 1
+                 VALUES ($1, $2, CURRENT_DATE, $3)
                  ON CONFLICT (user_id, task_id, task_day) DO UPDATE
                     SET proof_url = EXCLUDED.proof_url, status = 'pending',
                         admin_note = '', reviewed_at = NULL, updated_at = NOW()
                     WHERE daily_task_submissions.status = 'rejected'
                  RETURNING id, status`,
-                [userId, taskId, proofUrl]
+                [userId, resolvedTaskId, proofUrl]
             );
             if (result.rowCount === 0) {
-                const task = await pool.query(
-                    'SELECT 1 FROM daily_tasks WHERE id = $1 AND is_active = TRUE',
-                    [taskId]
-                );
-                return task.rowCount
-                    ? res.status(409).json({
-                        status: 'error',
-                        message: 'You already submitted this task today. Check its review status.',
-                    })
-                    : res.status(404).json({ status: 'error', message: 'This daily task is unavailable.' });
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'You already submitted this task today. Check its review status.',
+                });
             }
             return res.status(201).json({
                 status: 'success',
