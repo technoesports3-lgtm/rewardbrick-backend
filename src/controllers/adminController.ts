@@ -235,26 +235,38 @@ export const AdminController = {
             });
         }
 
-        let response: AxiosResponse<Record<string, unknown>>;
-        try {
-            response = await axios.post(
-                'https://api.onesignal.com/notifications',
-                {
-                    app_id: appId,
-                    included_segments: ['Subscribed Users'],
-                    headings: { en: title },
-                    contents: { en: message },
-                    ...(targetUrl ? { url: targetUrl } : {}),
-                },
-                {
-                    headers: {
-                        Authorization: `Key ${apiKey}`,
-                        'Content-Type': 'application/json',
+        let response: AxiosResponse<Record<string, unknown>> | undefined;
+        let lastError: unknown;
+        for (const segment of ['Total Subscriptions', 'Subscribed Users', 'All']) {
+            try {
+                const candidate = await axios.post(
+                    'https://api.onesignal.com/notifications',
+                    {
+                        app_id: appId,
+                        included_segments: [segment],
+                        target_channel: 'push',
+                        headings: { en: title },
+                        contents: { en: message },
+                        ...(targetUrl ? { url: targetUrl } : {}),
                     },
-                    timeout: 15000,
+                    {
+                        headers: {
+                            Authorization: `Key ${apiKey}`,
+                            'Content-Type': 'application/json',
+                        },
+                        timeout: 15000,
+                    }
+                );
+                response = candidate;
+                if (Number(candidate.data?.recipients ?? 0) > 0) {
+                    break;
                 }
-            );
-        } catch (error) {
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        if (!response) {
+            const error = lastError;
             const providerResponse = axios.isAxiosError(error) ? error.response : undefined;
             const providerErrors = providerResponse?.data as { errors?: unknown } | undefined;
             const providerDetail = typeof providerErrors?.errors === 'string'
@@ -380,25 +392,22 @@ export const AdminController = {
     saveBanner: async (req: Request, res: Response) => {
         const bannerId = req.params.bannerId ? Number(req.params.bannerId) : null;
         const { title, subtitle, icon_name, accent_color, image_url, target_url, sort_order, is_active } = req.body ?? {};
-        const safeTitle = typeof title === 'string' ? title.trim() : '';
-        const safeSubtitle = typeof subtitle === 'string' ? subtitle.trim() : '';
-        const safeIcon = typeof icon_name === 'string' ? icon_name : '';
-        const safeColor = typeof accent_color === 'string' ? accent_color.toUpperCase() : '';
+        const safeTitle = typeof title === 'string' && title.trim().length >= 2 ? title.trim().slice(0, 60) : 'Poster';
+        const safeSubtitle = typeof subtitle === 'string' ? subtitle.trim().slice(0, 140) : '';
+        const safeIcon = typeof icon_name === 'string' && bannerIcons.has(icon_name) ? icon_name : 'star';
+        const rawColor = typeof accent_color === 'string' ? accent_color.toUpperCase() : '#4F46E5';
+        const safeColor = /^#[0-9A-F]{6}$/.test(rawColor) ? rawColor : '#4F46E5';
         const safeImageUrl = image_url == null ? '' : image_url;
         const safeTargetUrl = target_url == null ? '' : target_url;
 
         if ((bannerId !== null && (!Number.isSafeInteger(bannerId) || bannerId < 1)) ||
-            safeTitle.length < 2 || safeTitle.length > 60 ||
-            safeSubtitle.length > 140 ||
-            !bannerIcons.has(safeIcon) ||
-            !/^#[0-9A-F]{6}$/.test(safeColor) ||
-            !validOptionalWebUrl(safeImageUrl) ||
+            !validWebUrl(safeImageUrl) ||
             !validOptionalWebUrl(safeTargetUrl) ||
             !Number.isSafeInteger(sort_order) || sort_order < 0 || sort_order > 10000 ||
             typeof is_active !== 'boolean') {
             return res.status(400).json({
                 status: 'error',
-                message: 'Check card title, subtitle, HTTPS image/link URLs, supported icon, color, order, and active status.',
+                message: 'Provide a valid HTTPS poster image, optional HTTPS link, display order, and active status.',
             });
         }
 
@@ -590,7 +599,7 @@ export const AdminController = {
         try {
             const result = await pool.query(
                 `SELECT id, title, denomination_inr, coins_required, minimum_coins,
-                        sort_order, is_active, updated_at
+                        image_url, sort_order, is_active, updated_at
                  FROM redeem_cards ORDER BY sort_order, title, denomination_inr`
             );
             return res.status(200).json({ status: 'success', cards: result.rows });
@@ -602,30 +611,22 @@ export const AdminController = {
 
     saveRedeemCard: async (req: Request, res: Response) => {
         const cardId = req.params.cardId ? Number(req.params.cardId) : null;
-        const { title, denomination_inr, minimum_coins, sort_order, is_active } = req.body ?? {};
+        const { title, denomination_inr, minimum_coins, image_url, sort_order, is_active } = req.body ?? {};
         const safeTitle = typeof title === 'string' ? title.trim() : '';
-        const coinsRequired = Number(denomination_inr) * 10;
+        const safeImageUrl = image_url == null ? '' : String(image_url).trim();
+        const coinsRequired = Number(denomination_inr) * 100;
         const safeMinimum = minimum_coins;
-        const gameVoucher = /free\s*fire|pubg/i.test(safeTitle);
         if ((cardId !== null && (!Number.isSafeInteger(cardId) || cardId < 1)) ||
             safeTitle.length < 2 || safeTitle.length > 80 ||
-            !Number.isSafeInteger(denomination_inr) || denomination_inr < (gameVoucher ? 25 : 100) || denomination_inr > 10000 ||
+            !Number.isSafeInteger(denomination_inr) || denomination_inr < 1 || denomination_inr > 10000 ||
             !Number.isSafeInteger(coinsRequired) ||
-            !Number.isSafeInteger(safeMinimum) || safeMinimum < 250 || safeMinimum > 100000 ||
+            !Number.isSafeInteger(safeMinimum) || safeMinimum < coinsRequired || safeMinimum > 2000000 ||
+            !validOptionalWebUrl(safeImageUrl) ||
             !Number.isSafeInteger(sort_order) || sort_order < 0 || sort_order > 10000 ||
             typeof is_active !== 'boolean') {
             return res.status(400).json({
                 status: 'error',
-                message: 'Check the card name, denomination (₹25–₹10,000), minimum coins, order, and active status.',
-            });
-        }
-        const minimumAllowed = gameVoucher ? 250 : 1000;
-        if (safeMinimum < Math.max(coinsRequired, minimumAllowed)) {
-            return res.status(400).json({
-                status: 'error',
-                message: gameVoucher
-                    ? 'Free Fire and PUBG vouchers require at least 250 coins and cannot be priced below their denomination.'
-                    : 'Standard vouchers require at least 1,000 coins and cannot be priced below their denomination.',
+                message: 'Check the card name, denomination (₹1–₹10,000 at 100 coins = ₹1), minimum coins, optional HTTPS image, order, and active status.',
             });
         }
 
@@ -635,16 +636,16 @@ export const AdminController = {
             const saved = cardId === null
                 ? await client.query(
                     `INSERT INTO redeem_cards
-                        (title, denomination_inr, coins_required, minimum_coins, sort_order, is_active)
-                     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-                    [safeTitle, denomination_inr, coinsRequired, safeMinimum, sort_order, is_active]
+                        (title, denomination_inr, coins_required, minimum_coins, image_url, sort_order, is_active)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+                    [safeTitle, denomination_inr, coinsRequired, safeMinimum, safeImageUrl, sort_order, is_active]
                 )
                 : await client.query(
                     `UPDATE redeem_cards
                      SET title = $1, denomination_inr = $2, coins_required = $3,
-                         minimum_coins = $4, sort_order = $5, is_active = $6, updated_at = NOW()
-                     WHERE id = $7 RETURNING *`,
-                    [safeTitle, denomination_inr, coinsRequired, safeMinimum, sort_order, is_active, cardId]
+                         minimum_coins = $4, image_url = $5, sort_order = $6, is_active = $7, updated_at = NOW()
+                     WHERE id = $8 RETURNING *`,
+                    [safeTitle, denomination_inr, coinsRequired, safeMinimum, safeImageUrl, sort_order, is_active, cardId]
                 );
             if (saved.rowCount === 0) {
                 await client.query('ROLLBACK');
@@ -707,7 +708,7 @@ export const AdminController = {
     getPublicRedeemCards: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
-                `SELECT id, title, denomination_inr, coins_required, minimum_coins
+                `SELECT id, title, denomination_inr, coins_required, minimum_coins, image_url
                  FROM redeem_cards WHERE is_active = TRUE
                  ORDER BY sort_order, title, denomination_inr`
             );
@@ -1229,6 +1230,7 @@ export const AdminController = {
             video_url,
             reward_coins,
             is_active,
+            show_in_daily_tasks,
         } = req.body ?? {};
         const openIn = typeof req.body?.open_in === 'string' ? req.body.open_in : 'auto';
         const safeTitle = typeof title === 'string' ? title.trim() : '';
@@ -1237,6 +1239,7 @@ export const AdminController = {
         const safeImageUrl = image_url === '' || image_url == null ? '' : image_url;
         const safeVideoUrl = video_url === '' || video_url == null ? '' : video_url;
         const safeActive = is_active === undefined ? true : is_active;
+        const safeShowInDaily = show_in_daily_tasks === true;
 
         if ((id !== null && (!Number.isSafeInteger(id) || id < 1)) ||
             safeTitle.length < 2 || safeTitle.length > 120 ||
@@ -1267,36 +1270,63 @@ export const AdminController = {
                 ? await client.query(
                     `INSERT INTO admin_managed_tasks
                         (title, description, provider_name, offer_url, image_url,
-                         video_url, open_in, reward_coins, is_active)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+                         video_url, open_in, reward_coins, is_active, show_in_daily_tasks)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
                     [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
-                        safeVideoUrl, openIn, reward_coins, safeActive]
+                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily]
                 )
                 : await client.query(
                     `UPDATE admin_managed_tasks
                      SET title = $1, description = $2, provider_name = $3,
                          offer_url = $4, image_url = $5, video_url = $6,
                          open_in = $7, reward_coins = $8, is_active = $9,
-                         updated_at = NOW()
-                     WHERE id = $10 RETURNING *`,
+                         show_in_daily_tasks = $10, updated_at = NOW()
+                     WHERE id = $11 RETURNING *`,
                     [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
-                        safeVideoUrl, openIn, reward_coins, safeActive, id]
+                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily, id]
                 );
 
             if (saved.rowCount === 0) {
                 await client.query('ROLLBACK');
                 return res.status(404).json({ status: 'error', message: 'Task not found.' });
             }
-            await audit(client, id === null ? 'task_created' : 'task_updated', 'task', String(saved.rows[0].id), {
+            const savedTask = saved.rows[0];
+            const dailyActive = Boolean(safeActive && safeShowInDaily);
+            const existingDaily = await client.query(
+                'SELECT id FROM daily_tasks WHERE source_task_id = $1 LIMIT 1',
+                [savedTask.id]
+            );
+            if (existingDaily.rowCount && existingDaily.rowCount > 0) {
+                await client.query(
+                    `UPDATE daily_tasks
+                     SET title = $1, description = $2, task_url = $3,
+                         instruction_video_url = $4, image_url = $5,
+                         reward_coins = $6, is_active = $7, updated_at = NOW()
+                     WHERE source_task_id = $8`,
+                    [safeTitle, safeDescription, offer_url, safeVideoUrl, safeImageUrl,
+                        reward_coins, dailyActive, savedTask.id]
+                );
+            } else {
+                await client.query(
+                    `INSERT INTO daily_tasks
+                        (title, description, task_url, instruction_video_url, image_url,
+                         reward_coins, sort_order, is_active, source_task_id)
+                     VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8)`,
+                    [safeTitle, safeDescription, offer_url, safeVideoUrl, safeImageUrl,
+                        reward_coins, dailyActive, savedTask.id]
+                );
+            }
+            await audit(client, id === null ? 'task_created' : 'task_updated', 'task', String(savedTask.id), {
                 title: safeTitle,
                 provider_name: safeProvider,
                 video_url_configured: Boolean(safeVideoUrl),
                 open_in: openIn,
                 reward_coins,
                 is_active: safeActive,
+                show_in_daily_tasks: safeShowInDaily,
             });
             await client.query('COMMIT');
-            return res.status(200).json({ status: 'success', task: saved.rows[0] });
+            return res.status(200).json({ status: 'success', task: savedTask });
         } catch (error) {
             await client.query('ROLLBACK').catch((rollbackError: Error) => {
                 console.error('Admin task save rollback failed:', rollbackError.message);
@@ -1308,10 +1338,47 @@ export const AdminController = {
         }
     },
 
+    deleteTask: async (req: Request, res: Response) => {
+        const taskId = Number(req.params.taskId);
+        if (!Number.isSafeInteger(taskId) || taskId < 1) {
+            return res.status(400).json({ status: 'error', message: 'A valid task ID is required.' });
+        }
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const removed = await client.query(
+                'DELETE FROM admin_managed_tasks WHERE id = $1 RETURNING id, title',
+                [taskId]
+            );
+            if (removed.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ status: 'error', message: 'Task not found.' });
+            }
+            await client.query(
+                'UPDATE daily_tasks SET is_active = FALSE, updated_at = NOW() WHERE source_task_id = $1',
+                [taskId]
+            );
+            await audit(client, 'task_deleted', 'task', String(taskId), {
+                title: removed.rows[0].title,
+            });
+            await client.query('COMMIT');
+            return res.status(200).json({ status: 'success' });
+        } catch (error) {
+            await client.query('ROLLBACK').catch((rollbackError: Error) => {
+                console.error('Admin task delete rollback failed:', rollbackError.message);
+            });
+            console.error('Admin task delete failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not delete task.' });
+        } finally {
+            client.release();
+        }
+    },
+
     listProviders: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
                 `SELECT provider_name, base_url, reward_coins,
+                        COALESCE(user_share_percent, 50) AS user_share_percent,
                         (secret_key <> '') AS secret_configured
                  FROM provider_configs ORDER BY provider_name`
             );
@@ -1324,13 +1391,17 @@ export const AdminController = {
 
     updateProvider: async (req: Request, res: Response) => {
         const providerName = String(req.params.providerName || '').trim();
-        const { base_url, reward_coins, secret_key } = req.body ?? {};
+        const { base_url, reward_coins, user_share_percent, secret_key } = req.body ?? {};
+        const sharePercent = user_share_percent === undefined || user_share_percent === null || user_share_percent === ''
+            ? 50
+            : Number(user_share_percent);
         if (!providerName || !validWebUrl(base_url) ||
             (reward_coins !== null &&
                 (!Number.isSafeInteger(reward_coins) || reward_coins < 0 || reward_coins > 1_000_000)) ||
+            !Number.isSafeInteger(sharePercent) || sharePercent < 1 || sharePercent > 100 ||
             (secret_key !== undefined &&
                 (typeof secret_key !== 'string' || secret_key.length < 12 || secret_key.length > 500))) {
-            return res.status(400).json({ status: 'error', message: 'Provide an HTTPS URL, whole-coin reward and a valid optional secret.' });
+            return res.status(400).json({ status: 'error', message: 'Provide an HTTPS URL, whole-coin reward, user share (1-100%), and a valid optional secret.' });
         }
 
         const client = await pool.connect();
@@ -1340,11 +1411,12 @@ export const AdminController = {
                 `UPDATE provider_configs
                  SET base_url = $1,
                      reward_coins = $2,
-                     secret_key = CASE WHEN $3::TEXT IS NULL THEN secret_key ELSE $3 END,
+                     user_share_percent = $3,
+                     secret_key = CASE WHEN $4::TEXT IS NULL THEN secret_key ELSE $4 END,
                      updated_at = NOW()
-                 WHERE provider_name = $4
-                 RETURNING provider_name, base_url, reward_coins, (secret_key <> '') AS secret_configured`,
-                [base_url, reward_coins, secret_key === undefined || secret_key === '' ? null : secret_key, providerName]
+                 WHERE provider_name = $5
+                 RETURNING provider_name, base_url, reward_coins, COALESCE(user_share_percent, 50) AS user_share_percent, (secret_key <> '') AS secret_configured`,
+                [base_url, reward_coins, sharePercent, secret_key === undefined || secret_key === '' ? null : secret_key, providerName]
             );
             if (updated.rowCount === 0) {
                 await client.query('ROLLBACK');

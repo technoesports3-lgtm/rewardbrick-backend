@@ -7,7 +7,7 @@ export const TaskModel = {
     },
     getProviderConfigs: async () => {
         const res = await pool.query(
-            'SELECT provider_name, base_url, reward_coins FROM provider_configs ORDER BY provider_name ASC'
+            'SELECT provider_name, base_url, reward_coins, COALESCE(user_share_percent, 50) AS user_share_percent FROM provider_configs ORDER BY provider_name ASC'
         );
         return res.rows;
     },
@@ -20,7 +20,7 @@ export const TaskModel = {
     },
     getProviderBySecret: async (secretKey: string) => {
         const res = await pool.query(
-            'SELECT provider_name, reward_coins FROM provider_configs WHERE secret_key = $1',
+            'SELECT provider_name, reward_coins, COALESCE(user_share_percent, 50) AS user_share_percent FROM provider_configs WHERE secret_key = $1',
             [secretKey]
         );
         return res.rows[0] ?? null;
@@ -29,7 +29,7 @@ export const TaskModel = {
         const res = await pool.query(
             `SELECT id, title, description, provider_name, offer_url, image_url,
                     video_url,
-                    reward_coins, is_active
+                    reward_coins, is_active, COALESCE(show_in_daily_tasks, FALSE) AS show_in_daily_tasks
              FROM admin_managed_tasks
              WHERE is_active = TRUE
              ORDER BY created_at DESC`

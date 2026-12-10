@@ -49,14 +49,19 @@ export const TaskController = {
             const surveyUrl = providerMap.cpx_research?.base_url || defaultProviderUrls.cpx_research;
             const gameUrl = providerMap.gamezop?.base_url || defaultProviderUrls.gamezop;
             const userRewardForProvider = (providerName: string): number => {
-                const configuredGross = providerMap[providerName]?.reward_coins;
+                const cfg = providerMap[providerName];
+                const configuredGross = cfg?.reward_coins;
+                const sharePercent = Number(cfg?.user_share_percent ?? 50);
+                const share = Number.isFinite(sharePercent) && sharePercent >= 1 && sharePercent <= 100
+                    ? sharePercent / 100
+                    : USER_REWARD_SHARE;
                 const grossCoins = configuredGross !== null && configuredGross !== undefined
                     ? Number(configuredGross)
                     : providerName === 'admantum'
                         ? ADMANTUM_GROSS_REWARD_COINS
                         : null;
                 return grossCoins !== null && Number.isSafeInteger(grossCoins)
-                    ? Math.floor(grossCoins * USER_REWARD_SHARE)
+                    ? Math.floor(grossCoins * share)
                     : 0;
             };
 
@@ -107,6 +112,8 @@ export const TaskController = {
                         task_type: 'external',
                         provider_name: task.provider_name,
                         source: 'admin_managed',
+                        requires_proof: true,
+                        is_admin_offer: true,
                     })),
                 ]
             };
@@ -153,16 +160,20 @@ export const TaskController = {
             const managedTask = Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0
                 ? await TaskModel.getManagedTaskReward(callbackTaskId, providerName)
                 : null;
+            const sharePercent = Number(provider.user_share_percent ?? 50);
+            const share = Number.isFinite(sharePercent) && sharePercent >= 1 && sharePercent <= 100
+                ? sharePercent / 100
+                : USER_REWARD_SHARE;
             const grossRewardCoins = provider.reward_coins !== null && provider.reward_coins !== undefined
                 ? Number(provider.reward_coins)
                 : providerName.toLowerCase() === 'admantum'
-                    ? ADMANTUM_GROSS_REWARD_COINS
-                    : null;
+                    ? Math.round(providerPayout) || ADMANTUM_GROSS_REWARD_COINS
+                    : Math.round(providerPayout);
             const rewardAmount = managedTask
                 ? Number(managedTask.reward_coins)
                 : grossRewardCoins === null
                     ? 0
-                    : Math.floor(grossRewardCoins * USER_REWARD_SHARE);
+                    : Math.floor(grossRewardCoins * share);
             if ((!managedTask && grossRewardCoins === null) ||
                 (!managedTask && !Number.isSafeInteger(grossRewardCoins)) ||
                 !Number.isSafeInteger(rewardAmount) ||

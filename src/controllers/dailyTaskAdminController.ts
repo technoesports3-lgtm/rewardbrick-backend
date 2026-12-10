@@ -69,7 +69,7 @@ export const DailyTaskAdminController = {
         try {
             const result = await pool.query(
                 `SELECT id, title, description, task_url, instruction_video_url,
-                        reward_coins, sort_order, is_active, created_at
+                        image_url, reward_coins, sort_order, is_active, created_at
                  FROM daily_tasks ORDER BY sort_order, id`
             );
             return res.status(200).json({ status: 'success', tasks: result.rows });
@@ -134,6 +134,35 @@ export const DailyTaskAdminController = {
         } catch (error) {
             console.error('Admin daily task save failed:', error);
             return res.status(500).json({ status: 'error', message: 'Could not save daily task.' });
+        }
+    },
+
+    deleteTask: async (req: Request, res: Response) => {
+        const taskId = Number(req.params.taskId);
+        if (!Number.isSafeInteger(taskId) || taskId < 1) {
+            return res.status(400).json({ status: 'error', message: 'A valid daily task ID is required.' });
+        }
+        try {
+            const submissions = await pool.query(
+                'SELECT 1 FROM daily_task_submissions WHERE task_id = $1 LIMIT 1',
+                [taskId]
+            );
+            const result = submissions.rowCount && submissions.rowCount > 0
+                ? await pool.query(
+                    'UPDATE daily_tasks SET is_active = FALSE, updated_at = NOW() WHERE id = $1 RETURNING id',
+                    [taskId]
+                )
+                : await pool.query(
+                    'DELETE FROM daily_tasks WHERE id = $1 RETURNING id',
+                    [taskId]
+                );
+            if (result.rowCount === 0) {
+                return res.status(404).json({ status: 'error', message: 'Daily task not found.' });
+            }
+            return res.status(200).json({ status: 'success' });
+        } catch (error) {
+            console.error('Admin daily task delete failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not delete daily task.' });
         }
     },
 

@@ -246,8 +246,8 @@
         <td><strong>${escapeHtml(task.title)}</strong><span class="subline">${escapeHtml(task.offer_url)}</span>
           ${task.video_url ? `<span class="subline">YouTube video configured</span>` : ""}</td>
         <td>${escapeHtml(task.provider_name)}</td><td>${escapeHtml(task.open_in || "auto")}</td><td>${number(task.reward_coins)} coins</td>
-        <td><span class="badge ${task.is_active ? "" : "off"}">${task.is_active ? "Active" : "Paused"}</span></td>
-        <td><button class="button small-button" data-edit-task="${task.id}">Edit</button></td>
+        <td><span class="badge ${task.is_active ? "" : "off"}">${task.is_active ? "Active" : "Paused"}</span>${task.show_in_daily_tasks ? `<span class="subline">+ Daily tasks</span>` : ""}</td>
+        <td><div class="actions"><button class="button small-button" data-edit-task="${task.id}">Edit</button><button class="button small-button danger" data-delete-task="${task.id}">Delete</button></div></td>
       </tr>`).join("") || `<tr><td colspan="6" class="empty">No managed tasks yet. Add one to display it in the app.</td></tr>`}</tbody>
       </table></div></section>
       <section class="panel"><div class="panel-head"><div><h3>Existing backend tasks</h3><p class="muted small">Legacy task rows already used by the Flutter app; at most 200 shown.</p></div></div>
@@ -269,6 +269,17 @@
       button.addEventListener("click", () => {
         const task = data.tasks.find((item) => item.id === Number(button.dataset.editTask));
         openTaskDialog(task);
+      });
+    });
+    document.querySelectorAll("[data-delete-task]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const task = data.tasks.find((item) => item.id === Number(button.dataset.deleteTask));
+        if (!task || !confirm(`Delete "${task.title}"?`)) return;
+        try {
+          await api(`/tasks/${task.id}`, { method: "DELETE" });
+          notify("Task deleted.");
+          renderTasks().catch(showError);
+        } catch (error) { notify(error.message, true); }
       });
     });
     document.querySelectorAll("[data-legacy-status]").forEach((button) => {
@@ -323,7 +334,7 @@
               ${task.instruction_video_url ? `<a class="subline" href="${escapeHtml(task.instruction_video_url)}" target="_blank" rel="noopener noreferrer">Instruction video</a>` : ""}
             </td><td>${number(task.reward_coins)} coins</td><td>${number(task.sort_order)}</td>
             <td><span class="badge ${task.is_active ? "" : "off"}">${task.is_active ? "Active" : "Paused"}</span></td>
-            <td><button class="button small-button" data-edit-daily-task="${task.id}">Edit</button></td>
+            <td><div class="actions"><button class="button small-button" data-edit-daily-task="${task.id}">Edit</button><button class="button small-button danger" data-delete-daily-task="${task.id}">Delete</button></div></td>
           </tr>`).join("") || `<tr><td colspan="5" class="empty">No daily tasks yet. Add the tasks users can complete.</td></tr>`}</tbody>
         </table></div></section>
       <section class="panel"><div class="panel-head"><div><h3>Screenshot submissions</h3>
@@ -354,6 +365,17 @@
       button.addEventListener("click", () => {
         const task = taskData.tasks.find((item) => item.id === Number(button.dataset.editDailyTask));
         if (task) openDailyTaskDialog(task);
+      });
+    });
+    document.querySelectorAll("[data-delete-daily-task]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const task = taskData.tasks.find((item) => item.id === Number(button.dataset.deleteDailyTask));
+        if (!task || !confirm(`Delete daily task "${task.title}"?`)) return;
+        try {
+          await api(`/daily-tasks/${task.id}`, { method: "DELETE" });
+          notify("Daily task deleted.");
+          renderDailyTasks().catch(showError);
+        } catch (error) { notify(error.message, true); }
       });
     });
     document.querySelector("#daily-submission-status").addEventListener("change", (event) => {
@@ -456,7 +478,8 @@
         <article class="provider-card"><h3>${escapeHtml(provider.provider_name.replaceAll("_", " "))}</h3>
           <form data-provider="${escapeHtml(provider.provider_name)}">
             <label>Offer / tracking base URL<input name="base_url" type="url" value="${escapeHtml(provider.base_url)}" required></label>
-            <label>Gross payout basis in coins<input name="reward_coins" type="number" min="0" max="1000000" step="1" value="${provider.reward_coins == null ? "" : escapeHtml(provider.reward_coins)}" placeholder="Gross coins at 10 coins = ₹1"></label>
+            <label>Gross payout basis in coins<input name="reward_coins" type="number" min="0" max="1000000" step="1" value="${provider.reward_coins == null ? "" : escapeHtml(provider.reward_coins)}" placeholder="Gross coins at 100 coins = ₹1"></label>
+            <label>User share % (your profit = 100 - share)<input name="user_share_percent" type="number" min="1" max="100" step="1" value="${escapeHtml(provider.user_share_percent ?? 50)}" required></label>
             <label>New postback secret<input name="secret_key" type="password" minlength="12" autocomplete="new-password" placeholder="${provider.secret_configured ? "Secret is configured; leave blank to keep it" : "Enter the provider callback secret"}"></label>
             <p class="muted small">Current secret: ${provider.secret_configured ? "configured (hidden)" : "not configured"}</p>
             <button class="button primary" type="submit">Save provider</button>
@@ -470,6 +493,7 @@
         const body = {
           base_url: values.get("base_url"),
           reward_coins: values.get("reward_coins") === "" ? null : Number(values.get("reward_coins")),
+          user_share_percent: Number(values.get("user_share_percent") || 50),
         };
         const secret = values.get("secret_key");
         if (secret) body.secret_key = secret;
@@ -545,11 +569,11 @@
   async function renderRedeemCards() {
     const { cards } = await api("/redeem-cards");
     content.innerHTML = `
-      <div class="page-heading"><div><h2>Gift-card catalog</h2><p>Active cards are offered in the app. Conversion is 10 coins per ₹1; fulfilled vouchers are entered in the redemption queue.</p></div>
+      <div class="page-heading"><div><h2>Gift-card catalog</h2><p>Active cards are offered in the app. Conversion is 100 coins per ₹1; fulfilled vouchers are entered in the redemption queue.</p></div>
         <button class="button primary" id="add-redeem-card">Add gift card</button></div>
       <section class="panel"><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Value</th><th>Coins</th><th>Minimum balance</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${cards.map((card) => `<tr>
-        <td><strong>${escapeHtml(card.title)}</strong></td><td>₹${number(card.denomination_inr)}</td>
+        <td><strong>${escapeHtml(card.title)}</strong>${card.image_url ? `<span class="subline">Image configured</span>` : ""}</td><td>₹${number(card.denomination_inr)}</td>
         <td>${number(card.coins_required)}</td><td>${number(card.minimum_coins)}</td>
         <td><span class="badge ${card.is_active ? "" : "off"}">${card.is_active ? "Available" : "Paused"}</span></td>
         <td>${card.is_active ? `<div class="actions"><button class="button small-button" data-edit-redeem-card="${card.id}">Edit</button><button class="button small-button danger" data-disable-redeem-card="${card.id}">Disable</button></div>` : "—"}</td>
@@ -658,6 +682,7 @@
     redeemCardForm.reset();
     redeemCardForm.elements.id.value = card?.id || "";
     redeemCardForm.elements.title.value = card?.title || "";
+    redeemCardForm.elements.image_url.value = card?.image_url || "";
     redeemCardForm.elements.denomination_inr.value = card?.denomination_inr || "";
     redeemCardForm.elements.minimum_coins.value = card?.minimum_coins ?? 1000;
     redeemCardForm.elements.sort_order.value = card?.sort_order ?? 0;
@@ -669,17 +694,16 @@
   async function renderBanners() {
     const { banners } = await api("/banners");
     content.innerHTML = `
-      <div class="page-heading"><div><h2>App posters</h2><p>Active posters configured here are shown in the app home carousel. Empty catalog means no poster placeholder.</p></div>
+      <div class="page-heading"><div><h2>App posters</h2><p>Active posters configured here are shown in the app home carousel.</p></div>
         <button class="button primary" id="add-banner">Add poster</button></div>
-      <section class="panel"><div class="table-wrap"><table><thead><tr><th>Poster</th><th>Image / destination</th><th>Color</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
+      <section class="panel"><div class="table-wrap"><table><thead><tr><th>Poster</th><th>Destination</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${banners.map((banner) => `<tr>
-        <td><strong>${escapeHtml(banner.title)}</strong><span class="subline">${escapeHtml(banner.subtitle)}</span></td>
-        <td>${banner.image_url ? "Image configured" : "No image"}${banner.target_url ? `<span class="subline">Tap destination configured</span>` : ""}</td>
-        <td>${escapeHtml(banner.icon_name)} <span class="color-chip" style="background:${escapeHtml(banner.accent_color)}"></span> ${escapeHtml(banner.accent_color)}</td>
+        <td>${banner.image_url ? `<a href="${escapeHtml(banner.image_url)}" target="_blank" rel="noopener noreferrer">View poster image</a>` : "No image"}</td>
+        <td>${banner.target_url ? `<span class="subline">${escapeHtml(banner.target_url)}</span>` : "—"}</td>
         <td>${number(banner.sort_order)}</td>
         <td><span class="badge ${banner.is_active ? "" : "off"}">${banner.is_active ? "Active" : "Paused"}</span></td>
         <td><div class="actions"><button class="button small-button" data-edit-banner="${banner.id}">Edit</button><button class="button small-button danger" data-delete-banner="${banner.id}">Delete</button></div></td>
-      </tr>`).join("") || `<tr><td colspan="6" class="empty">No posters created. Add approved poster content here.</td></tr>`}</tbody></table></div></section>`;
+      </tr>`).join("") || `<tr><td colspan="5" class="empty">No posters created. Add approved poster content here.</td></tr>`}</tbody></table></div></section>`;
     document.querySelector("#add-banner").addEventListener("click", () => openBannerDialog());
     document.querySelectorAll("[data-edit-banner]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -703,10 +727,6 @@
   function openBannerDialog(banner) {
     bannerForm.reset();
     bannerForm.elements.id.value = banner?.id || "";
-    bannerForm.elements.title.value = banner?.title || "";
-    bannerForm.elements.subtitle.value = banner?.subtitle || "";
-    bannerForm.elements.icon_name.value = banner?.icon_name || "celebration";
-    bannerForm.elements.accent_color.value = banner?.accent_color || "#00796b";
     bannerForm.elements.sort_order.value = banner?.sort_order ?? 0;
     bannerForm.elements.is_active.checked = banner?.is_active ?? true;
     bannerForm.elements.image_url.value = banner?.image_url || "";
@@ -747,6 +767,7 @@
     taskForm.elements.open_in.value = task?.open_in || "auto";
     taskForm.elements.reward_coins.value = task?.reward_coins ?? 0;
     taskForm.elements.is_active.checked = task?.is_active ?? true;
+    taskForm.elements.show_in_daily_tasks.checked = task?.show_in_daily_tasks ?? false;
     document.querySelector("#task-dialog-title").textContent = task ? "Edit task" : "Add task";
     dialog.showModal();
   }
@@ -892,10 +913,6 @@
     const values = new FormData(bannerForm);
     const id = bannerForm.elements.id.value;
     const body = {
-      title: values.get("title"),
-      subtitle: values.get("subtitle"),
-      icon_name: values.get("icon_name"),
-      accent_color: values.get("accent_color"),
       image_url: values.get("image_url"),
       target_url: values.get("target_url"),
       sort_order: Number(values.get("sort_order")),
@@ -940,6 +957,7 @@
     const id = redeemCardForm.elements.id.value;
     const body = {
       title: values.get("title"),
+      image_url: values.get("image_url"),
       denomination_inr: Number(values.get("denomination_inr")),
       minimum_coins: Number(values.get("minimum_coins")),
       sort_order: Number(values.get("sort_order")),
@@ -968,6 +986,7 @@
       open_in: values.get("open_in"),
       reward_coins: Number(values.get("reward_coins")),
       is_active: taskForm.elements.is_active.checked,
+      show_in_daily_tasks: taskForm.elements.show_in_daily_tasks.checked,
     };
     const id = taskForm.elements.id.value;
     try {

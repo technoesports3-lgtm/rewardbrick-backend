@@ -115,7 +115,7 @@ export const DailyTaskController = {
             const [tasks, submissions, diamonds] = await Promise.all([
                 pool.query(
                     `SELECT id, title, description, task_url, instruction_video_url,
-                            reward_coins, sort_order
+                            image_url, reward_coins, sort_order
                      FROM daily_tasks WHERE is_active = TRUE
                      ORDER BY sort_order, id`
                 ),
@@ -177,7 +177,10 @@ export const DailyTaskController = {
             const result = await pool.query(
                 `INSERT INTO daily_task_submissions (user_id, task_id, task_day, proof_url)
                  SELECT $1, id, CURRENT_DATE, $3
-                 FROM daily_tasks WHERE id = $2 AND is_active = TRUE
+                 FROM daily_tasks
+                 WHERE (id = $2 OR source_task_id = $2)
+                 ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
+                 LIMIT 1
                  ON CONFLICT (user_id, task_id, task_day) DO UPDATE
                     SET proof_url = EXCLUDED.proof_url, status = 'pending',
                         admin_note = '', reviewed_at = NULL, updated_at = NOW()

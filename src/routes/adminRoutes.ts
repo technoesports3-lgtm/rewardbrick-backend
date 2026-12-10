@@ -37,9 +37,11 @@ router.patch('/api/withdrawals/:withdrawalId', AdminController.updateWithdrawal)
 router.get('/api/tasks', AdminController.listTasks);
 router.post('/api/tasks', AdminController.saveTask);
 router.put('/api/tasks/:taskId', AdminController.saveTask);
+router.delete('/api/tasks/:taskId', AdminController.deleteTask);
 router.get('/api/daily-tasks', DailyTaskAdminController.listTasks);
 router.post('/api/daily-tasks', DailyTaskAdminController.saveTask);
 router.put('/api/daily-tasks/:taskId', DailyTaskAdminController.saveTask);
+router.delete('/api/daily-tasks/:taskId', DailyTaskAdminController.deleteTask);
 router.get('/api/daily-task-submissions', DailyTaskAdminController.listSubmissions);
 router.patch('/api/daily-task-submissions/:submissionId', DailyTaskAdminController.reviewSubmission);
 router.get('/api/banners', AdminController.listBanners);

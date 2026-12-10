@@ -169,7 +169,8 @@ export const ensureDatabaseSchema = async () => {
         ALTER TABLE users
             ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
         ALTER TABLE provider_configs
-            ADD COLUMN IF NOT EXISTS reward_coins INTEGER;
+            ADD COLUMN IF NOT EXISTS reward_coins INTEGER,
+            ADD COLUMN IF NOT EXISTS user_share_percent INTEGER NOT NULL DEFAULT 50;
         UPDATE provider_configs
         SET reward_coins = 400
         WHERE provider_name = 'admantum' AND reward_coins IS NULL;
@@ -230,7 +231,13 @@ export const ensureDatabaseSchema = async () => {
             ON daily_task_submissions (user_id, task_day DESC);
         ALTER TABLE admin_managed_tasks
             ADD COLUMN IF NOT EXISTS open_in TEXT NOT NULL DEFAULT 'auto',
-            ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '';
+            ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS show_in_daily_tasks BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE daily_tasks
+            ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS source_task_id INTEGER;
+        ALTER TABLE redeem_cards
+            ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
         CREATE TABLE IF NOT EXISTS admin_audit_log (
             id BIGSERIAL PRIMARY KEY,
             action TEXT NOT NULL,
