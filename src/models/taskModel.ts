@@ -28,19 +28,23 @@ export const TaskModel = {
     getManagedTasks: async () => {
         const res = await pool.query(
             `SELECT id, title, description, provider_name, offer_url, image_url,
-                    video_url,
-                    reward_coins, is_active, COALESCE(show_in_daily_tasks, FALSE) AS show_in_daily_tasks
+                    video_url, reward_coins, is_active,
+                    COALESCE(show_in_daily_tasks, FALSE) AS show_in_daily_tasks,
+                    COALESCE(external_offer_id, '') AS external_offer_id
              FROM admin_managed_tasks
              WHERE is_active = TRUE
              ORDER BY created_at DESC`
         );
         return res.rows;
     },
-    getManagedTaskReward: async (taskId: number, providerName: string) => {
+    getManagedTaskReward: async (taskId: number, providerName: string, externalOfferId = '') => {
         const res = await pool.query(
             `SELECT reward_coins FROM admin_managed_tasks
-             WHERE id = $1 AND provider_name = $2 AND is_active = TRUE`,
-            [taskId, providerName]
+             WHERE provider_name = $2 AND is_active = TRUE
+               AND (id = $1 OR ($3 <> '' AND external_offer_id = $3))
+             ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END
+             LIMIT 1`,
+            [taskId, providerName, externalOfferId]
         );
         return res.rows[0] ?? null;
     },

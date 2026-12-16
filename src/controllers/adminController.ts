@@ -258,7 +258,9 @@ export const AdminController = {
                     }
                 );
                 response = candidate;
-                if (Number(candidate.data?.recipients ?? 0) > 0) {
+                const hasErrors = Array.isArray(candidate.data?.errors) && candidate.data.errors.length > 0;
+                const hasId = typeof candidate.data?.id === 'string' && candidate.data.id.length > 0;
+                if (hasId || !hasErrors) {
                     break;
                 }
             } catch (error) {
@@ -1231,6 +1233,7 @@ export const AdminController = {
             reward_coins,
             is_active,
             show_in_daily_tasks,
+            external_offer_id,
         } = req.body ?? {};
         const openIn = typeof req.body?.open_in === 'string' ? req.body.open_in : 'auto';
         const safeTitle = typeof title === 'string' ? title.trim() : '';
@@ -1240,6 +1243,7 @@ export const AdminController = {
         const safeVideoUrl = video_url === '' || video_url == null ? '' : video_url;
         const safeActive = is_active === undefined ? true : is_active;
         const safeShowInDaily = show_in_daily_tasks === true;
+        const safeExternalOfferId = typeof external_offer_id === 'string' ? external_offer_id.trim().slice(0, 120) : '';
 
         if ((id !== null && (!Number.isSafeInteger(id) || id < 1)) ||
             safeTitle.length < 2 || safeTitle.length > 120 ||
@@ -1270,20 +1274,20 @@ export const AdminController = {
                 ? await client.query(
                     `INSERT INTO admin_managed_tasks
                         (title, description, provider_name, offer_url, image_url,
-                         video_url, open_in, reward_coins, is_active, show_in_daily_tasks)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+                         video_url, open_in, reward_coins, is_active, show_in_daily_tasks, external_offer_id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
                     [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
-                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily]
+                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily, safeExternalOfferId]
                 )
                 : await client.query(
                     `UPDATE admin_managed_tasks
                      SET title = $1, description = $2, provider_name = $3,
                          offer_url = $4, image_url = $5, video_url = $6,
                          open_in = $7, reward_coins = $8, is_active = $9,
-                         show_in_daily_tasks = $10, updated_at = NOW()
-                     WHERE id = $11 RETURNING *`,
+                         show_in_daily_tasks = $10, external_offer_id = $11, updated_at = NOW()
+                     WHERE id = $12 RETURNING *`,
                     [safeTitle, safeDescription, safeProvider, offer_url, safeImageUrl,
-                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily, id]
+                        safeVideoUrl, openIn, reward_coins, safeActive, safeShowInDaily, safeExternalOfferId, id]
                 );
 
             if (saved.rowCount === 0) {
@@ -1371,6 +1375,99 @@ export const AdminController = {
             return res.status(500).json({ status: 'error', message: 'Could not delete task.' });
         } finally {
             client.release();
+        }
+    },
+
+    listAdMantumOffers: async (_req: Request, res: Response) => {
+        try {
+            const [providerRow, existingRows] = await Promise.all([
+                pool.query(
+                    `SELECT base_url, COALESCE(user_share_percent, 50) AS user_share_percent
+                     FROM provider_configs WHERE provider_name = 'admantum' LIMIT 1`
+                ),
+                pool.query(
+                    `SELECT external_offer_id FROM admin_managed_tasks
+                     WHERE provider_name = 'admantum' AND external_offer_id <> ''`
+                ),
+            ]);
+            const importedIds = new Set(
+                existingRows.rows.map((r) => String(r.external_offer_id))
+            );
+            const baseUrl = String(providerRow.rows[0]?.base_url || '');
+            let appId = process.env.ADMANTUM_APP_ID?.trim() || '';
+            let pubId = process.env.ADMANTUM_PUB_ID?.trim() || '';
+            if ((!appId || !pubId) && baseUrl) {
+                try {
+                    const parsed = new URL(baseUrl);
+                    appId = appId || parsed.searchParams.get('appid') || parsed.searchParams.get('app_id') || '';
+                    pubId = pubId || parsed.searchParams.get('pubid') || parsed.searchParams.get('uid') || '';
+                } catch { /* ignore invalid baseUrl */ }
+            }
+            if (!appId || !pubId) {
+                return res.status(200).json({
+                    status: 'success',
+                    configured: false,
+                    message: 'Set ADMANTUM_APP_ID and ADMANTUM_PUB_ID on Render (or include appid & pubid in the AdMantum provider URL) to load live India offers.',
+                    offers: [],
+                });
+            }
+            const sharePercent = Number(providerRow.rows[0]?.user_share_percent ?? 50);
+            const apiEndpoints = [
+                `https://admantum.com/api/v1/offers?appid=${encodeURIComponent(appId)}&pubid=${encodeURIComponent(pubId)}&country=IN`,
+                `https://offers.admantum.com/api/v1/offers?appid=${encodeURIComponent(appId)}&pubid=${encodeURIComponent(pubId)}&country=IN`,
+            ];
+            let rawOffers: any[] = [];
+            let fetchError = '';
+            for (const endpoint of apiEndpoints) {
+                try {
+                    const resp = await axios.get(endpoint, { timeout: 15000 });
+                    const payload = resp.data;
+                    const list = Array.isArray(payload)
+                        ? payload
+                        : Array.isArray(payload?.offers)
+                            ? payload.offers
+                            : Array.isArray(payload?.data)
+                                ? payload.data
+                                : [];
+                    if (list.length > 0) {
+                        rawOffers = list;
+                        break;
+                    }
+                } catch (err: any) {
+                    fetchError = err?.message || 'AdMantum API request failed';
+                }
+            }
+            const offers = rawOffers.map((item: any) => {
+                const offerId = String(item.offer_id ?? item.id ?? '');
+                const payoutUsd = Number(item.payout ?? item.amount ?? item.payout_usd ?? 0) || 0;
+                const payoutInr = item.payout_inr != null
+                    ? Number(item.payout_inr)
+                    : Number((payoutUsd * 85).toFixed(2));
+                const grossCoins = Math.max(0, Math.round(payoutInr * 100));
+                const suggestedCoins = Math.max(10, Math.floor((grossCoins * sharePercent) / 100));
+                const rawLink = String(item.offer_url ?? item.tracking_url ?? item.url ?? item.link ?? '');
+                return {
+                    offer_id: offerId,
+                    title: String(item.offer_name ?? item.title ?? item.name ?? 'AdMantum Offer'),
+                    description: String(item.offer_desc ?? item.description ?? item.requirements ?? ''),
+                    image_url: String(item.offer_image ?? item.icon ?? item.image_url ?? ''),
+                    offer_url: rawLink,
+                    payout_usd: payoutUsd,
+                    payout_inr: payoutInr,
+                    gross_coins: grossCoins,
+                    suggested_coins: suggestedCoins,
+                    already_imported: importedIds.has(offerId),
+                };
+            });
+            return res.status(200).json({
+                status: 'success',
+                configured: true,
+                offers,
+                ...(offers.length === 0 && fetchError ? { message: `No India offers returned (${fetchError}).` } : {}),
+            });
+        } catch (error) {
+            console.error('AdMantum offers fetch failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not load AdMantum offers.' });
         }
     },
 

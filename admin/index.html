@@ -56,6 +56,7 @@
     <form id="task-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">OFFER MANAGEMENT</p><h2 id="task-dialog-title">Add task</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
       <input type="hidden" name="id">
+      <input type="hidden" name="external_offer_id">
       <label>Task name<input name="title" maxlength="120" required></label>
       <label>Description<textarea name="description" maxlength="1000" rows="3"></textarea></label>
       <label>Provider<select name="provider_name" required></select></label>
@@ -75,6 +76,7 @@
     <form id="daily-task-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">DAILY TASKS</p><h2 id="daily-task-dialog-title">Add daily task</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
       <input type="hidden" name="id">
+      <input type="hidden" name="external_offer_id">
       <label>Task name<input name="title" maxlength="120" required></label>
       <label>Instructions<textarea name="description" maxlength="2000" rows="4"></textarea></label>
       <label>Task link (HTTPS)<input name="task_url" type="url" placeholder="https://" required></label>
@@ -96,6 +98,7 @@
     <form id="banner-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">DASHBOARD CONTENT</p><h2 id="banner-dialog-title">Add poster</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
       <input type="hidden" name="id">
+      <input type="hidden" name="external_offer_id">
       <label>Poster image URL (HTTPS)<input name="image_url" type="url" placeholder="https://" required></label>
       <label class="image-upload-field">Upload poster image<input type="file" accept="image/png,image/jpeg,image/webp" data-cloudinary-upload data-cloudinary-target="image_url"><span class="upload-status" aria-live="polite">Choose a PNG, JPEG or WebP image to upload.</span></label>
       <label>Tap destination URL (optional, HTTPS)<input name="target_url" type="url" placeholder="https://"></label>
@@ -108,6 +111,7 @@
     <form id="affiliate-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">AFFILIATE CONTENT</p><h2 id="affiliate-dialog-title">Add post</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
       <input type="hidden" name="id">
+      <input type="hidden" name="external_offer_id">
       <label>Post title<input name="title" maxlength="120" required></label>
       <label>Message / caption<textarea name="message" maxlength="2000" rows="4"></textarea></label>
       <label>Promo code (optional)<input name="promo_code" maxlength="120" placeholder="Enter the code users can copy"></label>
@@ -123,6 +127,7 @@
     <form id="redeem-card-form" method="dialog" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">REDEMPTION CATALOG</p><h2 id="redeem-card-dialog-title">Add gift card</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
       <input type="hidden" name="id">
+      <input type="hidden" name="external_offer_id">
       <label>Gift card provider<input name="title" maxlength="80" placeholder="Google Play, Amazon Pay, Free Fire..." required></label>
       <label>Card image URL (optional, HTTPS)<input name="image_url" type="url" placeholder="https://"></label>
       <label class="image-upload-field">Upload card image<input type="file" accept="image/png,image/jpeg,image/webp" data-cloudinary-upload data-cloudinary-target="image_url"><span class="upload-status" aria-live="polite">Choose a PNG, JPEG or WebP image to upload.</span></label>

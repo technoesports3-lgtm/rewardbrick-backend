@@ -232,7 +232,8 @@ export const ensureDatabaseSchema = async () => {
         ALTER TABLE admin_managed_tasks
             ADD COLUMN IF NOT EXISTS open_in TEXT NOT NULL DEFAULT 'auto',
             ADD COLUMN IF NOT EXISTS video_url TEXT NOT NULL DEFAULT '',
-            ADD COLUMN IF NOT EXISTS show_in_daily_tasks BOOLEAN NOT NULL DEFAULT FALSE;
+            ADD COLUMN IF NOT EXISTS show_in_daily_tasks BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS external_offer_id TEXT NOT NULL DEFAULT '';
         ALTER TABLE daily_tasks
             ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS source_task_id INTEGER;

@@ -34,6 +34,7 @@ router.patch('/api/users/:userId/status', AdminController.setUserStatus);
 router.post('/api/users/:userId/coins', AdminController.adjustUserCoins);
 router.get('/api/withdrawals', AdminController.listWithdrawals);
 router.patch('/api/withdrawals/:withdrawalId', AdminController.updateWithdrawal);
+router.get('/api/admantum/offers', AdminController.listAdMantumOffers);
 router.get('/api/tasks', AdminController.listTasks);
 router.post('/api/tasks', AdminController.saveTask);
 router.put('/api/tasks/:taskId', AdminController.saveTask);

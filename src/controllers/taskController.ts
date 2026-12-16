@@ -99,22 +99,31 @@ export const TaskController = {
                             link_url: providerLink || task.link_url || null
                         };
                     }),
-                    ...managedTasks.map((task: any) => ({
-                        id: task.id,
-                        offer_title: task.title,
-                        offer_description: task.description,
-                        offer_type: task.provider_name,
-                        offer_virtual_currency: task.reward_coins,
-                        offer_image: task.image_url,
-                        offer_video: task.video_url,
-                        offer_link: task.offer_url,
-                        open_in: task.open_in || 'auto',
-                        task_type: 'external',
-                        provider_name: task.provider_name,
-                        source: 'admin_managed',
-                        requires_proof: true,
-                        is_admin_offer: true,
-                    })),
+                    ...managedTasks.map((task: any) => {
+                        const rawUrl = String(task.offer_url || '');
+                        const resolvedUrl = userId === '{userId}'
+                            ? rawUrl
+                            : rawUrl
+                                .replace(/\{userId\}/gi, encodeURIComponent(userId))
+                                .replace(/\{subid\}/gi, encodeURIComponent(userId));
+                        const isExternalOfferwall = Boolean(task.external_offer_id);
+                        return {
+                            id: task.id,
+                            offer_title: task.title,
+                            offer_description: task.description,
+                            offer_type: task.provider_name,
+                            offer_virtual_currency: task.reward_coins,
+                            offer_image: task.image_url,
+                            offer_video: task.video_url,
+                            offer_link: resolvedUrl,
+                            open_in: task.open_in || 'auto',
+                            task_type: 'external',
+                            provider_name: task.provider_name,
+                            source: 'admin_managed',
+                            requires_proof: !isExternalOfferwall,
+                            is_admin_offer: !isExternalOfferwall,
+                        };
+                    }),
                 ]
             };
 
@@ -156,9 +165,14 @@ export const TaskController = {
                 return res.status(400).send('0');
             }
 
+            const externalOfferId = String(offer_id ?? task_id ?? '').trim();
             const callbackTaskId = Number(task_id ?? offer_id);
-            const managedTask = Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0
-                ? await TaskModel.getManagedTaskReward(callbackTaskId, providerName)
+            const managedTask = (Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0) || externalOfferId
+                ? await TaskModel.getManagedTaskReward(
+                    Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0 ? callbackTaskId : 0,
+                    providerName,
+                    externalOfferId
+                )
                 : null;
             const sharePercent = Number(provider.user_share_percent ?? 50);
             const share = Number.isFinite(sharePercent) && sharePercent >= 1 && sharePercent <= 100

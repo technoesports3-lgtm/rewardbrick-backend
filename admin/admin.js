@@ -263,7 +263,60 @@
         </div></td></tr>`).join("") || `<tr><td colspan="6" class="empty">No legacy tasks found.</td></tr>`}</tbody></table></div>`
         : `<p class="muted small">${escapeHtml(legacy.message || "Legacy task rows could not be edited.")}</p>`}
       </section>
-      <section class="panel"><h3>Reward flow note</h3><p class="muted small">Configured providers display and credit the same 25% user share only after a valid server-side provider postback. Provider gross reward bases are managed in Providers.</p></section>`;
+      <section class="panel" id="admantum-offers-panel">
+        <div class="panel-head">
+          <div><h3>Live AdMantum Offers (India)</h3><p class="muted small">Load live India offers from AdMantum, set your custom Brick Coin reward (100 coins = ₹1), and publish them to users.</p></div>
+          <button id="load-admantum-offers" class="button primary" type="button">Load AdMantum offers</button>
+        </div>
+        <div id="admantum-offers-body" class="muted small">Click "Load AdMantum offers" to fetch all available India offers.</div>
+      </section>
+      <section class="panel"><h3>Reward flow note</h3><p class="muted small">Configured providers credit the exact Brick Coins you set on imported offers (or your configured share on general postbacks) after a valid server-side provider postback.</p></section>`;
+    document.querySelector("#load-admantum-offers").addEventListener("click", async () => {
+      const btn = document.querySelector("#load-admantum-offers");
+      const box = document.querySelector("#admantum-offers-body");
+      btn.disabled = true;
+      box.innerHTML = `<p class="muted">Loading live AdMantum offers for India…</p>`;
+      try {
+        const res = await api("/admantum/offers");
+        if (!res.configured) {
+          box.innerHTML = `<p class="notice error">${escapeHtml(res.message)}</p>`;
+          return;
+        }
+        if (!res.offers || res.offers.length === 0) {
+          box.innerHTML = `<p class="muted">${escapeHtml(res.message || "No India offers returned right now.")}</p>`;
+          return;
+        }
+        box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Offer</th><th>AdMantum Payout</th><th>Suggested Coins</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>${res.offers.map((offer, idx) => `<tr>
+            <td><strong>${escapeHtml(offer.title)}</strong><span class="subline linewise">${escapeHtml(offer.description || "")}</span><span class="subline">ID: ${escapeHtml(offer.offer_id)}</span></td>
+            <td>₹${escapeHtml(offer.payout_inr)} (${number(offer.gross_coins)} coins)</td>
+            <td>${number(offer.suggested_coins)} Brick Coins</td>
+            <td><span class="badge ${offer.already_imported ? "" : "off"}">${offer.already_imported ? "Imported" : "Not added"}</span></td>
+            <td><button class="button small-button primary" data-import-admantum="${idx}">Set coins &amp; add</button></td>
+          </tr>`).join("")}</tbody></table></div>`;
+        box.querySelectorAll("[data-import-admantum]").forEach((impBtn) => {
+          impBtn.addEventListener("click", () => {
+            const offer = res.offers[Number(impBtn.dataset.importAdmantum)];
+            if (!offer) return;
+            openTaskDialog({
+              title: offer.title,
+              description: offer.description,
+              provider_name: "admantum",
+              offer_url: offer.offer_url,
+              image_url: offer.image_url,
+              reward_coins: offer.suggested_coins,
+              external_offer_id: offer.offer_id,
+              is_active: true,
+              show_in_daily_tasks: false,
+            });
+          });
+        });
+      } catch (error) {
+        box.innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
     document.querySelector("#add-task").addEventListener("click", () => openTaskDialog(null));
     document.querySelectorAll("[data-edit-task]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -758,6 +811,7 @@
       `<option value="${escapeHtml(provider.provider_name)}">${escapeHtml(provider.provider_name.replaceAll("_", " "))}</option>`
     ).join("");
     taskForm.elements.id.value = task?.id || "";
+    taskForm.elements.external_offer_id.value = task?.external_offer_id || "";
     taskForm.elements.title.value = task?.title || "";
     taskForm.elements.description.value = task?.description || "";
     taskForm.elements.provider_name.value = task?.provider_name || state.providers[0]?.provider_name || "";
@@ -987,6 +1041,7 @@
       reward_coins: Number(values.get("reward_coins")),
       is_active: taskForm.elements.is_active.checked,
       show_in_daily_tasks: taskForm.elements.show_in_daily_tasks.checked,
+      external_offer_id: values.get("external_offer_id") || "",
     };
     const id = taskForm.elements.id.value;
     try {
