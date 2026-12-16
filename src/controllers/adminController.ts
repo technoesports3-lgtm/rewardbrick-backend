@@ -1403,18 +1403,13 @@ export const AdminController = {
                     pubId = pubId || parsed.searchParams.get('pubid') || parsed.searchParams.get('uid') || '';
                 } catch { /* ignore invalid baseUrl */ }
             }
-            if (!appId || !pubId) {
-                return res.status(200).json({
-                    status: 'success',
-                    configured: false,
-                    message: 'Set ADMANTUM_APP_ID and ADMANTUM_PUB_ID on Render (or include appid & pubid in the AdMantum provider URL) to load live India offers.',
-                    offers: [],
-                });
-            }
+            appId = appId || '52007';
+            pubId = pubId || 'admin';
             const sharePercent = Number(providerRow.rows[0]?.user_share_percent ?? 50);
             const apiEndpoints = [
+                `https://admantum.com/api/v3/offers/?appid=${encodeURIComponent(appId)}&device=android&country=IN&uid=${encodeURIComponent(pubId)}`,
+                `https://admantum.com/api/v3/offers/?appid=${encodeURIComponent(appId)}&country=IN&uid=${encodeURIComponent(pubId)}`,
                 `https://admantum.com/api/v1/offers?appid=${encodeURIComponent(appId)}&pubid=${encodeURIComponent(pubId)}&country=IN`,
-                `https://offers.admantum.com/api/v1/offers?appid=${encodeURIComponent(appId)}&pubid=${encodeURIComponent(pubId)}&country=IN`,
             ];
             let rawOffers: any[] = [];
             let fetchError = '';
@@ -1439,19 +1434,26 @@ export const AdminController = {
             }
             const offers = rawOffers.map((item: any) => {
                 const offerId = String(item.offer_id ?? item.id ?? '');
-                const payoutUsd = Number(item.payout ?? item.amount ?? item.payout_usd ?? 0) || 0;
+                const rawPayout = String(item.payout ?? item.amount ?? item.payout_usd ?? '0').replace(/[^0-9.]/g, '');
+                const payoutUsd = Number(rawPayout) || 0;
+                const virtualCoins = Number(String(item.offer_virtual_currency ?? item.coins ?? '0').replace(/[^0-9.]/g, '')) || 0;
                 const payoutInr = item.payout_inr != null
                     ? Number(item.payout_inr)
-                    : Number((payoutUsd * 85).toFixed(2));
-                const grossCoins = Math.max(0, Math.round(payoutInr * 100));
+                    : payoutUsd > 0
+                        ? Number((payoutUsd * 85).toFixed(2))
+                        : Number((virtualCoins / 100).toFixed(2));
+                const grossCoins = virtualCoins > 0
+                    ? Math.round(virtualCoins)
+                    : Math.max(0, Math.round(payoutInr * 100));
                 const suggestedCoins = Math.max(10, Math.floor((grossCoins * sharePercent) / 100));
-                const rawLink = String(item.offer_url ?? item.tracking_url ?? item.url ?? item.link ?? '');
+                const rawLink = String(item.offer_link ?? item.offer_url ?? item.tracking_url ?? item.url ?? item.link ?? '');
+                const templatedLink = rawLink.replace(/([?&](?:uid|subid|user_id)=)admin(?=&|$)/gi, '$1{userId}');
                 return {
                     offer_id: offerId,
-                    title: String(item.offer_name ?? item.title ?? item.name ?? 'AdMantum Offer'),
-                    description: String(item.offer_desc ?? item.description ?? item.requirements ?? ''),
+                    title: String(item.offer_title ?? item.offer_name ?? item.title ?? item.name ?? 'AdMantum Offer'),
+                    description: String(item.offer_description ?? item.offer_desc ?? item.description ?? item.requirements ?? ''),
                     image_url: String(item.offer_image ?? item.icon ?? item.image_url ?? ''),
-                    offer_url: rawLink,
+                    offer_url: templatedLink,
                     payout_usd: payoutUsd,
                     payout_inr: payoutInr,
                     gross_coins: grossCoins,
