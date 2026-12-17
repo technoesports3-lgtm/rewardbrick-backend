@@ -152,6 +152,7 @@ export const ensureDatabaseSchema = async () => {
             id SERIAL PRIMARY KEY,
             user_id TEXT NOT NULL,
             amount_coins NUMERIC(12,2) NOT NULL DEFAULT 0,
+            amount_in_rupees NUMERIC(12,2) NOT NULL DEFAULT 0,
             method TEXT NOT NULL DEFAULT 'upi',
             upi_id TEXT,
             status TEXT NOT NULL DEFAULT 'pending',
@@ -331,6 +332,7 @@ export const ensureDatabaseSchema = async () => {
         );
         ALTER TABLE withdrawals
             ADD COLUMN IF NOT EXISTS amount_coins NUMERIC(12,2) NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS amount_in_rupees NUMERIC(12,2) NOT NULL DEFAULT 0,
             ADD COLUMN IF NOT EXISTS method TEXT NOT NULL DEFAULT 'upi',
             ADD COLUMN IF NOT EXISTS upi_id TEXT,
             ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',

@@ -582,9 +582,9 @@ export const UserController = {
 
             const withdrawalResult = await client.query(
                 `INSERT INTO withdrawals
-                    (user_id, amount_coins, method, redeem_card_id, status)
-                 VALUES ($1, $2, 'gift_card', $3, 'pending') RETURNING *`,
-                [targetUserId, targetAmount, cardId]
+                    (user_id, amount_coins, amount_in_rupees, method, redeem_card_id, status)
+                 VALUES ($1, $2, $3, 'gift_card', $4, 'pending') RETURNING *`,
+                [targetUserId, targetAmount, toNumber(card.denomination_inr), cardId]
             );
 
             await client.query(
