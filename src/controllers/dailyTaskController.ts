@@ -134,10 +134,12 @@ export const DailyTaskController = {
             const submissionByTask = new Map(
                 submissions.rows.map((submission) => [Number(submission.task_id), submission])
             );
-            const dailyTasks = tasks.rows.map((task) => ({
-                ...task,
-                today_submission: submissionByTask.get(Number(task.id)) ?? null,
-            }));
+            const dailyTasks = tasks.rows
+                .map((task) => ({
+                    ...task,
+                    today_submission: submissionByTask.get(Number(task.id)) ?? null,
+                }))
+                .filter((task) => task.today_submission?.status !== 'approved');
             return res.status(200).json({
                 status: 'success',
                 tasks: dailyTasks,

@@ -53,7 +53,7 @@ export const TaskModel = {
     },
     getManagedTaskReward: async (taskId: number, providerName: string, externalOfferId = '') => {
         const res = await pool.query(
-            `SELECT id, reward_coins FROM admin_managed_tasks
+            `SELECT id, title, reward_coins FROM admin_managed_tasks
              WHERE provider_name = $2 AND is_active = TRUE
                AND (id = $1 OR ($3 <> '' AND external_offer_id = $3))
              ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END

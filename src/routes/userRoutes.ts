@@ -11,6 +11,7 @@ const credentialRateLimit = (bucket: string) =>
 router.post('/google-register', credentialRateLimit('auth-google'), UserController.googleRegister);
 router.use(activeUserGuard);
 router.get('/profile/:userId', UserController.getUserProfile);
+router.get('/completed-tasks/:userId', UserController.getCompletedTasks);
 router.get('/stats/:userId', UserController.getUserStats);
 router.get('/leaderboard', UserController.getLeaderboard);
 router.post('/daily-bonus/session', UserController.startDailyBonusSession);

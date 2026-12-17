@@ -326,8 +326,27 @@ export const ensureDatabaseSchema = async () => {
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         ALTER TABLE withdrawals
+            ADD COLUMN IF NOT EXISTS amount_coins NUMERIC(12,2) NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS method TEXT NOT NULL DEFAULT 'upi',
+            ADD COLUMN IF NOT EXISTS upi_id TEXT,
+            ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
+            ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS redeem_card_id INTEGER REFERENCES redeem_cards(id),
             ADD COLUMN IF NOT EXISTS voucher_reference TEXT;
+        DO $withdrawal_schema$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'withdrawals'
+                  AND column_name = 'amount'
+            ) THEN
+                EXECUTE 'UPDATE withdrawals SET amount_coins = amount::NUMERIC
+                         WHERE amount_coins = 0 AND amount IS NOT NULL';
+            END IF;
+        END;
+        $withdrawal_schema$;
         CREATE INDEX IF NOT EXISTS transactions_user_created_idx
             ON transactions (user_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS withdrawals_user_created_idx
@@ -422,6 +441,41 @@ export const ensureDatabaseSchema = async () => {
         FROM daily_task_submissions s
         JOIN daily_tasks t ON t.id = s.task_id
         WHERE s.status = 'approved' AND t.source_task_id IS NOT NULL
+        ON CONFLICT (user_id, completion_key) DO NOTHING;
+        CREATE TABLE IF NOT EXISTS user_completed_tasks (
+            id BIGSERIAL PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            completion_key TEXT NOT NULL,
+            task_title TEXT NOT NULL,
+            source_type TEXT NOT NULL CHECK (source_type IN ('daily_task', 'offerwall')),
+            reward_coins INTEGER NOT NULL DEFAULT 0,
+            completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, completion_key)
+        );
+        CREATE INDEX IF NOT EXISTS user_completed_tasks_user_date_idx
+            ON user_completed_tasks (user_id, completed_at DESC);
+        INSERT INTO user_completed_tasks
+            (user_id, completion_key, task_title, source_type, reward_coins, completed_at)
+        SELECT s.user_id,
+               'daily:' || s.task_id::TEXT || ':' || s.task_day::TEXT,
+               t.title,
+               'daily_task',
+               t.reward_coins,
+               COALESCE(s.reviewed_at, s.created_at)
+        FROM daily_task_submissions s
+        JOIN daily_tasks t ON t.id = s.task_id
+        WHERE s.status = 'approved'
+        ON CONFLICT (user_id, completion_key) DO NOTHING;
+        INSERT INTO user_completed_tasks
+            (user_id, completion_key, task_title, source_type, reward_coins, completed_at)
+        SELECT t.user_id,
+               'legacy-offer:' || t.id::TEXT,
+               COALESCE(NULLIF(BTRIM(REGEXP_REPLACE(t.source, '^Offerwall - ', '')), ''), 'Offerwall task'),
+               'offerwall',
+               GREATEST(0, FLOOR(t.amount))::INTEGER,
+               t.created_at
+        FROM transactions t
+        WHERE t.amount > 0 AND t.source ILIKE 'Offerwall - %'
         ON CONFLICT (user_id, completion_key) DO NOTHING;
     `);
     const providerCoinMigration = await pool.query(

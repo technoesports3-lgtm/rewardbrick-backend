@@ -243,6 +243,18 @@ export const DailyTaskAdminController = {
                     [item.user_id, item.reward_coins,
                         `Daily task: ${item.title}`, user.rows[0].wallet_balance]
                 );
+                await client.query(
+                    `INSERT INTO user_completed_tasks
+                        (user_id, completion_key, task_title, source_type, reward_coins, completed_at)
+                     VALUES ($1, $2, $3, 'daily_task', $4, NOW())
+                     ON CONFLICT (user_id, completion_key) DO NOTHING`,
+                    [
+                        item.user_id,
+                        `daily:${item.task_id}:${item.task_day}`,
+                        item.title,
+                        item.reward_coins,
+                    ]
+                );
                 if (item.source_task_id !== null) {
                     await client.query(
                         `INSERT INTO task_completions (user_id, completion_key)

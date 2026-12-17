@@ -187,6 +187,12 @@ export const TaskController = {
 
             const externalOfferId = String(offer_id ?? task_id ?? '').trim();
             const callbackTaskId = Number(task_id ?? offer_id);
+            const callbackTitleValue = req.query.offer_name ??
+                req.query.task_name ??
+                req.query.offer_title;
+            const callbackTitle = typeof callbackTitleValue === 'string'
+                ? callbackTitleValue.trim().slice(0, 160)
+                : '';
             const managedTask = (Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0) || externalOfferId
                 ? await TaskModel.getManagedTaskReward(
                     Number.isSafeInteger(callbackTaskId) && callbackTaskId > 0 ? callbackTaskId : 0,
@@ -293,9 +299,26 @@ export const TaskController = {
             const newBalance = updateResult.rows[0].wallet_balance;
             const source = `Offerwall - ${offer_id || task_id || 'postback'}`;
 
-            await client.query(
-                'INSERT INTO transactions (user_id, amount, transaction_type, source, balance_after) VALUES ($1, $2, $3, $4, $5)',
+            const transactionResult = await client.query(
+                'INSERT INTO transactions (user_id, amount, transaction_type, source, balance_after) VALUES ($1, $2, $3, $4, $5) RETURNING id',
                 [targetUserId, rewardAmount, 'task', source, newBalance]
+            );
+            const taskTitle = typeof managedTask?.title === 'string' && managedTask.title.trim()
+                ? managedTask.title.trim()
+                : callbackTitle || (externalOfferId
+                    ? `Offerwall task ${externalOfferId}`
+                    : 'Offerwall task');
+            const historyKey = managedTask
+                ? `managed:${managedTask.id}`
+                : externalOfferId
+                    ? `provider:${providerName.toLowerCase()}:${externalOfferId}`
+                    : `transaction:${transactionResult.rows[0].id}`;
+            await client.query(
+                `INSERT INTO user_completed_tasks
+                    (user_id, completion_key, task_title, source_type, reward_coins, completed_at)
+                 VALUES ($1, $2, $3, 'offerwall', $4, NOW())
+                 ON CONFLICT (user_id, completion_key) DO NOTHING`,
+                [targetUserId, historyKey, taskTitle, rewardAmount]
             );
             await client.query(
                 'INSERT INTO activity_logs (user_id, activity_type) VALUES ($1, $2)',

@@ -167,6 +167,32 @@ export const UserController = {
         }
     },
 
+    getCompletedTasks: async (req: Request, res: Response) => {
+        const userId = req.params.userId as string;
+        if (req.auth?.userId !== userId) {
+            return res.status(403).json({
+                status: 'error',
+                message: 'You can only view your own completed tasks.',
+            });
+        }
+        try {
+            const result = await pool.query(
+                `SELECT task_title, source_type, reward_coins, completed_at
+                 FROM user_completed_tasks
+                 WHERE user_id = $1
+                 ORDER BY completed_at DESC, id DESC`,
+                [userId]
+            );
+            return res.status(200).json({ status: 'success', tasks: result.rows });
+        } catch (error) {
+            console.error('Completed task history could not be loaded:', error);
+            return res.status(500).json({
+                status: 'error',
+                message: 'Could not load completed tasks.',
+            });
+        }
+    },
+
     getUserStats: async (req: Request, res: Response) => {
         try {
             const userId = req.params.userId as string;
