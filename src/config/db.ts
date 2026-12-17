@@ -141,6 +141,10 @@ export const ensureDatabaseSchema = async () => {
             balance_after NUMERIC(12,2) DEFAULT 0,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE transactions
+            ADD COLUMN IF NOT EXISTS id BIGSERIAL;
+        CREATE UNIQUE INDEX IF NOT EXISTS transactions_id_uidx
+            ON transactions (id);
     `);
 
     await pool.query(`
