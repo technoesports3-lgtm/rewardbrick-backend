@@ -277,6 +277,16 @@ export const ensureDatabaseSchema = async () => {
         );
         ALTER TABLE affiliate_posts
             ADD COLUMN IF NOT EXISTS promo_code TEXT NOT NULL DEFAULT '';
+        CREATE TABLE IF NOT EXISTS social_links (
+            id SERIAL PRIMARY KEY,
+            title TEXT NOT NULL,
+            image_url TEXT NOT NULL DEFAULT '',
+            link_url TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
         CREATE TABLE IF NOT EXISTS redeem_cards (
             id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
@@ -308,6 +318,10 @@ export const ensureDatabaseSchema = async () => {
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE TABLE IF NOT EXISTS provider_coin_conversion_migration (
+            id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS redeem_card_coin_conversion_migration (
             id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
@@ -394,6 +408,21 @@ export const ensureDatabaseSchema = async () => {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE (provider_name, transaction_id)
         );
+        CREATE TABLE IF NOT EXISTS task_completions (
+            id BIGSERIAL PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            completion_key TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, completion_key)
+        );
+        CREATE INDEX IF NOT EXISTS task_completions_user_idx
+            ON task_completions (user_id, created_at DESC);
+        INSERT INTO task_completions (user_id, completion_key)
+        SELECT DISTINCT s.user_id, 'managed:' || t.source_task_id::TEXT
+        FROM daily_task_submissions s
+        JOIN daily_tasks t ON t.id = s.task_id
+        WHERE s.status = 'approved' AND t.source_task_id IS NOT NULL
+        ON CONFLICT (user_id, completion_key) DO NOTHING;
     `);
     const providerCoinMigration = await pool.query(
         `INSERT INTO provider_coin_conversion_migration DEFAULT VALUES
@@ -403,6 +432,20 @@ export const ensureDatabaseSchema = async () => {
         await pool.query(
             `UPDATE provider_configs SET reward_coins = 400
              WHERE provider_name = 'admantum' AND reward_coins = 4000`
+        );
+    }
+    const redeemCardCoinMigration = await pool.query(
+        `INSERT INTO redeem_card_coin_conversion_migration DEFAULT VALUES
+         ON CONFLICT DO NOTHING RETURNING id`
+    );
+    if (redeemCardCoinMigration.rowCount) {
+        await pool.query(
+            `UPDATE redeem_cards
+             SET coins_required = denomination_inr * 100,
+                 minimum_coins = GREATEST(minimum_coins, denomination_inr * 100),
+                 updated_at = NOW()
+             WHERE coins_required <> denomination_inr * 100
+                OR minimum_coins < denomination_inr * 100`
         );
     }
     const cleanupDemoBanners = await pool.query(

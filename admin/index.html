@@ -32,6 +32,7 @@
         <button class="nav-link" data-page="daily-tasks"><span>✓</span> Daily tasks</button>
         <button class="nav-link" data-page="banners"><span>▣</span> Posters</button>
         <button class="nav-link" data-page="affiliate"><span>↗</span> Affiliate posts</button>
+        <button class="nav-link" data-page="social-links"><span>◎</span> Social links</button>
         <button class="nav-link" data-page="redeem-cards"><span>▤</span> Redeem cards</button>
         <button class="nav-link" data-page="withdrawals"><span>🎁</span> Redemption requests</button>
         <button class="nav-link" data-page="notifications"><span>◉</span> Notifications</button>
@@ -121,6 +122,19 @@
       <label>Display order<input name="sort_order" type="number" min="0" max="10000" step="1" value="0" required></label>
       <label class="check-label"><input name="is_active" type="checkbox" checked> Active and visible in the app</label>
       <div class="dialog-actions"><button class="button quiet" type="button" data-close-affiliate-dialog>Cancel</button><button class="button primary" type="submit">Save post</button></div>
+    </form>
+  </dialog>
+  <dialog id="social-link-dialog">
+    <form id="social-link-form" method="dialog" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">FOLLOW US</p><h2 id="social-link-dialog-title">Add social link</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
+      <input type="hidden" name="id">
+      <label>Social media title<input name="title" maxlength="80" placeholder="Instagram, YouTube..." required></label>
+      <label>Image URL (optional, HTTPS)<input name="image_url" type="url" placeholder="https://"></label>
+      <label class="image-upload-field">Upload social media image<input type="file" accept="image/png,image/jpeg,image/webp" data-cloudinary-upload data-cloudinary-target="image_url"><span class="upload-status" aria-live="polite">Choose a PNG, JPEG or WebP image to upload.</span></label>
+      <label>Social media link (HTTPS)<input name="link_url" type="url" placeholder="https://" required></label>
+      <label>Display order<input name="sort_order" type="number" min="0" max="10000" step="1" value="0" required></label>
+      <label class="check-label"><input name="is_active" type="checkbox" checked> Active and visible in the app</label>
+      <div class="dialog-actions"><button class="button quiet" type="button" data-close-social-link-dialog>Cancel</button><button class="button primary" type="submit">Save social link</button></div>
     </form>
   </dialog>
   <dialog id="redeem-card-dialog">

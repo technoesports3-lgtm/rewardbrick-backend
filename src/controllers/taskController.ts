@@ -35,17 +35,37 @@ const buildProviderLink = (providerName: string, userId?: string) => {
 export const TaskController = {
     getHomeContent: async (req: Request, res: Response) => {
         try {
-            const [tasks, providerConfigs, managedTasks] = await Promise.all([
+            const requestedUserId = req.query.userId ? String(req.query.userId) : null;
+            const userId = requestedUserId ?? '{userId}';
+            const [tasks, providerConfigs, managedTasks, completedOfferKeys] = await Promise.all([
                 TaskModel.getAllTasks(),
                 TaskModel.getProviderConfigs(),
-                TaskModel.getManagedTasks(),
+                TaskModel.getManagedTasks(requestedUserId),
+                TaskModel.getCompletedOfferKeys(requestedUserId),
             ]);
+            const completedKeySet = new Set(completedOfferKeys);
+            const visibleTasks = tasks.filter((task: any) => {
+                const providerName = String(
+                    task.provider_name || task.task_type || task.provider || 'internal'
+                ).toLowerCase();
+                const identifiers = [
+                    task.external_offer_id,
+                    task.offer_external_id,
+                    task.id,
+                    task.task_id,
+                    task.offer_id,
+                ]
+                    .map((value) => String(value ?? '').trim())
+                    .filter(Boolean);
+                return !identifiers.some((id: string) =>
+                    completedKeySet.has(`provider:${providerName}:${id}`)
+                );
+            });
             const providerMap = providerConfigs.reduce((acc: Record<string, any>, provider: any) => {
                 acc[provider.provider_name] = provider;
                 return acc;
             }, {});
 
-            const userId = req.query.userId ? String(req.query.userId) : '{userId}';
             const surveyUrl = providerMap.cpx_research?.base_url || defaultProviderUrls.cpx_research;
             const gameUrl = providerMap.gamezop?.base_url || defaultProviderUrls.gamezop;
             const userRewardForProvider = (providerName: string): number => {
@@ -77,7 +97,7 @@ export const TaskController = {
                     gamezop: buildProviderLink('gamezop', userId === '{userId}' ? undefined : userId)
                 },
                 offers: [
-                    ...tasks.map((task: any) => {
+                    ...visibleTasks.map((task: any) => {
                         const taskType = String(task.task_type || task.provider_name || 'direct').toLowerCase();
                         const providerName = task.provider_name ? String(task.provider_name).toLowerCase() : null;
                         const providerLink = providerName
@@ -231,6 +251,38 @@ export const TaskController = {
                 if (eventResult.rowCount === 0) {
                     await client.query('COMMIT');
                     return res.status(200).send('1');
+                }
+            }
+
+            const completionKeys = new Set<string>();
+            if (managedTask) completionKeys.add(`managed:${managedTask.id}`);
+            for (const id of [externalOfferId, req.query.task_id, req.query.offer_id]) {
+                const normalizedId = typeof id === 'string' || typeof id === 'number'
+                    ? String(id).trim()
+                    : '';
+                if (normalizedId) {
+                    completionKeys.add(`provider:${providerName.toLowerCase()}:${normalizedId}`);
+                }
+            }
+            if (completionKeys.size > 0) {
+                const keys = [...completionKeys];
+                const existingCompletion = await client.query(
+                    `SELECT completion_key FROM task_completions
+                     WHERE user_id = $1 AND completion_key = ANY($2::TEXT[])
+                     LIMIT 1`,
+                    [targetUserId, keys]
+                );
+                if ((existingCompletion.rowCount ?? 0) > 0) {
+                    await client.query('COMMIT');
+                    return res.status(200).send('1');
+                }
+                for (const completionKey of keys) {
+                    await client.query(
+                        `INSERT INTO task_completions (user_id, completion_key)
+                         VALUES ($1, $2)
+                         ON CONFLICT (user_id, completion_key) DO NOTHING`,
+                        [targetUserId, completionKey]
+                    );
                 }
             }
 

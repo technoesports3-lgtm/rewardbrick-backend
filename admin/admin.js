@@ -10,6 +10,8 @@
   const bannerForm = document.querySelector("#banner-form");
   const affiliateDialog = document.querySelector("#affiliate-dialog");
   const affiliateForm = document.querySelector("#affiliate-form");
+  const socialLinkDialog = document.querySelector("#social-link-dialog");
+  const socialLinkForm = document.querySelector("#social-link-form");
   const dailyTaskDialog = document.querySelector("#daily-task-dialog");
   const dailyTaskForm = document.querySelector("#daily-task-form");
   const userHistoryDialog = document.querySelector("#user-history-dialog");
@@ -27,6 +29,7 @@
     "daily-tasks": "Daily tasks",
     banners: "Posters",
     affiliate: "Affiliate posts",
+    "social-links": "Social links",
     "redeem-cards": "Redeem cards",
     withdrawals: "Redemption requests",
     notifications: "Notifications",
@@ -538,7 +541,7 @@
             <button class="button primary" type="submit">Save provider</button>
           </form>
         </article>`).join("")}</section>
-      <section class="panel"><h3>Conversion and share</h3><p class="muted small">10 coins = ₹1. Enter the gross rupee payout converted to coins; users receive 25% (rounded down), and RewardBrick retains 75%. AdMantum defaults to 400 gross coins (₹40), so a valid completion credits 100 coins (₹10) to the user. Confirm each provider's payout currency and terms before configuring it.</p></section>`;
+      <section class="panel"><h3>Conversion and share</h3><p class="muted small">100 coins = ₹1. Enter the gross rupee payout converted to coins; users receive 25% (rounded down), and RewardBrick retains 75%. AdMantum defaults to 400 gross coins (₹4), so a valid completion credits 100 coins (₹1) to the user. Confirm each provider's payout currency and terms before configuring it.</p></section>`;
     document.querySelectorAll("[data-provider]").forEach((form) => {
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -603,6 +606,51 @@
         } catch (error) { notify(error.message, true); }
       });
     });
+  }
+
+  async function renderSocialLinks() {
+    const { social_links: links } = await api("/social-links");
+    content.innerHTML = `
+      <div class="page-heading"><div><h2>Follow us</h2><p>Manage social media cards shown on the app home page.</p></div>
+        <button class="button primary" id="add-social-link">Add social link</button></div>
+      <section class="panel"><div class="table-wrap"><table><thead><tr><th>Title</th><th>Image</th><th>Destination</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${links.map((link) => `<tr>
+        <td><strong>${escapeHtml(link.title)}</strong></td>
+        <td>${link.image_url ? "Configured" : "Default icon"}</td>
+        <td class="audit-details">${escapeHtml(link.link_url)}</td><td>${number(link.sort_order)}</td>
+        <td><span class="badge ${link.is_active ? "" : "off"}">${link.is_active ? "Active" : "Paused"}</span></td>
+        <td><div class="actions"><button class="button small-button" data-edit-social-link="${link.id}">Edit</button><button class="button small-button danger" data-delete-social-link="${link.id}">Delete</button></div></td>
+      </tr>`).join("") || `<tr><td colspan="6" class="empty">No social links configured. Add a link to show the Follow us section on home.</td></tr>`}</tbody></table></div></section>`;
+    document.querySelector("#add-social-link").addEventListener("click", () => openSocialLinkDialog());
+    document.querySelectorAll("[data-edit-social-link]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const link = links.find((item) => item.id === Number(button.dataset.editSocialLink));
+        if (link) openSocialLinkDialog(link);
+      });
+    });
+    document.querySelectorAll("[data-delete-social-link]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const link = links.find((item) => item.id === Number(button.dataset.deleteSocialLink));
+        if (!link || !confirm(`Delete "${link.title}"?`)) return;
+        try {
+          await api(`/social-links/${link.id}`, { method: "DELETE" });
+          notify("Social link deleted.");
+          renderSocialLinks().catch(showError);
+        } catch (error) { notify(error.message, true); }
+      });
+    });
+  }
+
+  function openSocialLinkDialog(link) {
+    socialLinkForm.reset();
+    socialLinkForm.elements.id.value = link?.id || "";
+    socialLinkForm.elements.title.value = link?.title || "";
+    socialLinkForm.elements.image_url.value = link?.image_url || "";
+    socialLinkForm.elements.link_url.value = link?.link_url || "";
+    socialLinkForm.elements.sort_order.value = link?.sort_order ?? 0;
+    socialLinkForm.elements.is_active.checked = link?.is_active ?? true;
+    document.querySelector("#social-link-dialog-title").textContent = link ? "Edit social link" : "Add social link";
+    socialLinkDialog.showModal();
   }
 
   function openAffiliateDialog(post) {
@@ -838,6 +886,7 @@
       "daily-tasks": renderDailyTasks,
       banners: renderBanners,
       affiliate: renderAffiliatePosts,
+      "social-links": renderSocialLinks,
       "redeem-cards": renderRedeemCards,
       withdrawals: renderWithdrawals,
       notifications: renderNotifications,
@@ -884,6 +933,9 @@
   );
   document.querySelectorAll("[data-close-affiliate-dialog]").forEach((button) =>
     button.addEventListener("click", () => affiliateDialog.close())
+  );
+  document.querySelectorAll("[data-close-social-link-dialog]").forEach((button) =>
+    button.addEventListener("click", () => socialLinkDialog.close())
   );
   document.querySelectorAll("[data-close-redeem-card-dialog]").forEach((button) =>
     button.addEventListener("click", () => redeemCardDialog.close())
@@ -999,6 +1051,27 @@
       await api(id ? `/affiliate-posts/${id}` : "/affiliate-posts", {
         method: id ? "PUT" : "POST",
         body: JSON.stringify(body),
+      });
+      socialLinkForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const values = new FormData(socialLinkForm);
+        const id = socialLinkForm.elements.id.value;
+        const body = {
+          title: values.get("title"),
+          image_url: values.get("image_url"),
+          link_url: values.get("link_url"),
+          sort_order: Number(values.get("sort_order")),
+          is_active: socialLinkForm.elements.is_active.checked,
+        };
+        try {
+          await api(id ? `/social-links/${id}` : "/social-links", {
+            method: id ? "PUT" : "POST",
+            body: JSON.stringify(body),
+          });
+          socialLinkDialog.close();
+          notify("Social link saved.");
+          renderSocialLinks().catch(showError);
+        } catch (error) { notify(error.message, true); }
       });
       affiliateDialog.close();
       notify("Affiliate post saved.");

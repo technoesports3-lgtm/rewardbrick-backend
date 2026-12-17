@@ -25,7 +25,7 @@ export const TaskModel = {
         );
         return res.rows[0] ?? null;
     },
-    getManagedTasks: async () => {
+    getManagedTasks: async (userId?: string | null) => {
         const res = await pool.query(
             `SELECT id, title, description, provider_name, offer_url, image_url,
                     video_url, reward_coins, is_active,
@@ -33,13 +33,27 @@ export const TaskModel = {
                     COALESCE(external_offer_id, '') AS external_offer_id
              FROM admin_managed_tasks
              WHERE is_active = TRUE
-             ORDER BY created_at DESC`
+               AND ($1::TEXT IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM task_completions c
+                    WHERE c.user_id = $1 AND c.completion_key = 'managed:' || admin_managed_tasks.id::TEXT
+               ))
+             ORDER BY created_at DESC`,
+            [userId ?? null]
         );
         return res.rows;
     },
+    getCompletedOfferKeys: async (userId?: string | null): Promise<string[]> => {
+        if (!userId) return [];
+        const res = await pool.query(
+            `SELECT completion_key FROM task_completions
+             WHERE user_id = $1 AND completion_key LIKE 'provider:%'`,
+            [userId]
+        );
+        return res.rows.map((row) => String(row.completion_key));
+    },
     getManagedTaskReward: async (taskId: number, providerName: string, externalOfferId = '') => {
         const res = await pool.query(
-            `SELECT reward_coins FROM admin_managed_tasks
+            `SELECT id, reward_coins FROM admin_managed_tasks
              WHERE provider_name = $2 AND is_active = TRUE
                AND (id = $1 OR ($3 <> '' AND external_offer_id = $3))
              ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END

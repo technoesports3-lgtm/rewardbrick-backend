@@ -207,7 +207,7 @@ export const DailyTaskAdminController = {
             await client.query('BEGIN');
             const submission = await client.query(
                 `SELECT s.user_id, s.task_id, s.task_day, s.status, t.title,
-                        t.reward_coins
+                        t.reward_coins, t.source_task_id
                  FROM daily_task_submissions s
                  JOIN daily_tasks t ON t.id = s.task_id
                  WHERE s.id = $1 FOR UPDATE OF s, t`,
@@ -243,6 +243,14 @@ export const DailyTaskAdminController = {
                     [item.user_id, item.reward_coins,
                         `Daily task: ${item.title}`, user.rows[0].wallet_balance]
                 );
+                if (item.source_task_id !== null) {
+                    await client.query(
+                        `INSERT INTO task_completions (user_id, completion_key)
+                         VALUES ($1, $2)
+                         ON CONFLICT (user_id, completion_key) DO NOTHING`,
+                        [item.user_id, `managed:${item.source_task_id}`]
+                    );
+                }
             }
             await client.query(
                 `UPDATE daily_task_submissions

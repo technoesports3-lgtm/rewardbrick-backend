@@ -500,17 +500,19 @@ export const UserController = {
     },
 
     requestRedemption: async (req: Request, res: Response) => {
-        const client = await pool.connect();
+        let client: PoolClient | undefined;
+        let transactionStarted = false;
         try {
-            const { user_id, userId, redeem_card_id } = req.body;
-            const targetUserId = String(user_id || userId || '');
-            const cardId = Number(redeem_card_id);
+            const targetUserId = req.auth?.userId ?? '';
+            const cardId = Number(req.body?.redeem_card_id);
 
             if (!targetUserId || !Number.isSafeInteger(cardId) || cardId < 1) {
                 return res.status(400).json({ status: 'error', message: 'A user and valid redemption card are required.' });
             }
 
+            client = await pool.connect();
             await client.query('BEGIN');
+            transactionStarted = true;
 
             const cardResult = await client.query(
                 `SELECT id, title, denomination_inr, coins_required, minimum_coins
@@ -565,6 +567,7 @@ export const UserController = {
             );
 
             await client.query('COMMIT');
+            transactionStarted = false;
 
             return res.status(200).json({
                 status: 'success',
@@ -573,10 +576,15 @@ export const UserController = {
                 new_balance: newBalance,
             });
         } catch (e: any) {
-            await client.query('ROLLBACK').catch(() => undefined);
+            if (client && transactionStarted) {
+                await client.query('ROLLBACK').catch((rollbackError: Error) => {
+                    console.error('Redemption request rollback failed:', rollbackError.message);
+                });
+            }
+            console.error('Redemption request failed:', e);
             return res.status(500).json({ status: 'error', message: e.message });
         } finally {
-            client.release();
+            client?.release();
         }
     },
 

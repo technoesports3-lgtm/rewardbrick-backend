@@ -23,7 +23,7 @@ const lastSeenTouched = new Map<string, number>();
 const PUBLIC_PATHS: RegExp[] = [
     /^\/users\/google-register\/?$/i,
     /^\/auth\/refresh\/?$/i,
-    /^\/dashboard\/(notification-config|banners|affiliate-posts|redeem-cards|app-content)\/?$/i,
+    /^\/dashboard\/(notification-config|banners|affiliate-posts|social-links|redeem-cards|app-content)\/?$/i,
     /^\/tasks\/postback\/?$/i,
     /^\/tasks\/admob-ssv\/?$/i,
     /^\/health\/?$/i,

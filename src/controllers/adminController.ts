@@ -597,6 +597,121 @@ export const AdminController = {
         }
     },
 
+    listSocialLinks: async (_req: Request, res: Response) => {
+        try {
+            const result = await pool.query(
+                `SELECT id, title, image_url, link_url, sort_order, is_active, created_at, updated_at
+                 FROM social_links ORDER BY sort_order, id`
+            );
+            return res.status(200).json({ status: 'success', social_links: result.rows });
+        } catch (error) {
+            console.error('Admin social links list failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not load social links.' });
+        }
+    },
+
+    saveSocialLink: async (req: Request, res: Response) => {
+        const socialLinkId = req.params.socialLinkId ? Number(req.params.socialLinkId) : null;
+        const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+        const imageUrl = req.body?.image_url == null ? '' : req.body.image_url;
+        const linkUrl = typeof req.body?.link_url === 'string' ? req.body.link_url.trim() : '';
+        const sortOrder = req.body?.sort_order;
+        const isActive = req.body?.is_active;
+        if ((socialLinkId !== null && (!Number.isSafeInteger(socialLinkId) || socialLinkId < 1)) ||
+            title.length < 2 || title.length > 80 ||
+            !validOptionalWebUrl(imageUrl) || !validWebUrl(linkUrl) ||
+            !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 10000 ||
+            typeof isActive !== 'boolean') {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Enter a title, optional HTTPS image, HTTPS social link, order, and active status.',
+            });
+        }
+
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const saved = socialLinkId === null
+                ? await client.query(
+                    `INSERT INTO social_links (title, image_url, link_url, sort_order, is_active)
+                     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+                    [title, imageUrl, linkUrl, sortOrder, isActive]
+                )
+                : await client.query(
+                    `UPDATE social_links
+                     SET title = $1, image_url = $2, link_url = $3, sort_order = $4,
+                         is_active = $5, updated_at = NOW()
+                     WHERE id = $6 RETURNING *`,
+                    [title, imageUrl, linkUrl, sortOrder, isActive, socialLinkId]
+                );
+            if (saved.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ status: 'error', message: 'Social link not found.' });
+            }
+            await audit(client, socialLinkId === null ? 'social_link_created' : 'social_link_updated',
+                'social_link', String(saved.rows[0].id), {
+                    title,
+                    sort_order: sortOrder,
+                    is_active: isActive,
+                });
+            await client.query('COMMIT');
+            return res.status(200).json({ status: 'success', social_link: saved.rows[0] });
+        } catch (error) {
+            await client.query('ROLLBACK').catch((rollbackError: Error) => {
+                console.error('Admin social link save rollback failed:', rollbackError.message);
+            });
+            console.error('Admin social link save failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not save social link.' });
+        } finally {
+            client.release();
+        }
+    },
+
+    deleteSocialLink: async (req: Request, res: Response) => {
+        const socialLinkId = Number(req.params.socialLinkId);
+        if (!Number.isSafeInteger(socialLinkId) || socialLinkId < 1) {
+            return res.status(400).json({ status: 'error', message: 'A valid social link ID is required.' });
+        }
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const removed = await client.query(
+                `DELETE FROM social_links WHERE id = $1 RETURNING id, title`,
+                [socialLinkId]
+            );
+            if (removed.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ status: 'error', message: 'Social link not found.' });
+            }
+            await audit(client, 'social_link_deleted', 'social_link', String(socialLinkId), {
+                title: removed.rows[0].title,
+            });
+            await client.query('COMMIT');
+            return res.status(200).json({ status: 'success' });
+        } catch (error) {
+            await client.query('ROLLBACK').catch((rollbackError: Error) => {
+                console.error('Admin social link delete rollback failed:', rollbackError.message);
+            });
+            console.error('Admin social link delete failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not delete social link.' });
+        } finally {
+            client.release();
+        }
+    },
+
+    getPublicSocialLinks: async (_req: Request, res: Response) => {
+        try {
+            const result = await pool.query(
+                `SELECT id, title, image_url, link_url
+                 FROM social_links WHERE is_active = TRUE ORDER BY sort_order, id`
+            );
+            return res.status(200).json({ status: 'success', social_links: result.rows });
+        } catch (error) {
+            console.error('Public social links list failed:', error);
+            return res.status(500).json({ status: 'error', message: 'Could not load social links.' });
+        }
+    },
+
     listRedeemCards: async (_req: Request, res: Response) => {
         try {
             const result = await pool.query(
