@@ -1116,11 +1116,12 @@ export const AdminController = {
             const [result, count] = await Promise.all([
                 pool.query(
                     `SELECT w.id, w.user_id, u.full_name, u.email, w.amount_coins,
-                            w.method, w.upi_id, w.qr_code_url, w.redeem_card_id, rc.title AS card_title,
+                            w.amount_in_rupees, w.method, w.upi_id, w.qr_code_url,
+                            w.redeem_card_id, rc.title AS card_title,
                             rc.denomination_inr, w.voucher_reference, w.status,
                             w.created_at, w.completed_at
                      FROM withdrawals w
-                     LEFT JOIN users u ON u.user_id = w.user_id
+                     LEFT JOIN users u ON u.user_id::TEXT = w.user_id::TEXT
                      LEFT JOIN redeem_cards rc ON rc.id = w.redeem_card_id
                      WHERE ($1 = 'all' OR w.status = $1)
                      ORDER BY w.created_at DESC

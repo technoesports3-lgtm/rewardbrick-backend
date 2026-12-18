@@ -531,38 +531,107 @@ export const UserController = {
         let transactionStarted = false;
         try {
             const targetUserId = req.auth?.userId ?? '';
-            const cardId = Number(req.body?.redeem_card_id);
+            const hasCardId = req.body?.redeem_card_id !== undefined && req.body?.redeem_card_id !== null && req.body?.redeem_card_id !== '';
+            const cardId = hasCardId ? Number(req.body.redeem_card_id) : null;
             const upiId = typeof req.body?.upi_id === 'string' ? req.body.upi_id.trim() : '';
             const qrCodeUrl = typeof req.body?.qr_code_url === 'string' ? req.body.qr_code_url.trim() : '';
+            const requestedCoins = Number(req.body?.amount_coins ?? req.body?.amount ?? 0);
 
-            if (!targetUserId || !Number.isSafeInteger(cardId) || cardId < 1) {
-                return res.status(400).json({ status: 'error', message: 'A user and valid redemption card are required.' });
-            }
-            if ((!upiId && !qrCodeUrl) ||
-                upiId.length > 120 ||
-                (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(upiId)) ||
-                (qrCodeUrl && !/^https:\/\/[^\\s]+$/i.test(qrCodeUrl))) {
-                return res.status(400).json({
-                    status: 'error',
-                    message: 'Enter a valid UPI ID or upload a valid QR code.',
-                });
+            if (!targetUserId) {
+                return res.status(400).json({ status: 'error', message: 'A valid user is required.' });
             }
 
             client = await pool.connect();
             await client.query('BEGIN');
             transactionStarted = true;
 
-            const cardResult = await client.query(
-                `SELECT id, title, denomination_inr, coins_required, minimum_coins
-                 FROM redeem_cards WHERE id = $1 AND is_active = TRUE FOR SHARE`,
-                [cardId]
-            );
-            if (cardResult.rowCount === 0) {
-                await client.query('ROLLBACK');
-                return res.status(404).json({ status: 'error', message: 'This redemption card is no longer available.' });
+            if (cardId !== null) {
+                if (!Number.isSafeInteger(cardId) || cardId < 1) {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({ status: 'error', message: 'A valid redemption card is required.' });
+                }
+
+                const cardResult = await client.query(
+                    `SELECT id, title, denomination_inr, coins_required, minimum_coins
+                     FROM redeem_cards WHERE id = $1 AND is_active = TRUE FOR SHARE`,
+                    [cardId]
+                );
+                if (cardResult.rowCount === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ status: 'error', message: 'This redemption card is no longer available.' });
+                }
+                const card = cardResult.rows[0];
+                const targetAmount = toNumber(card.coins_required);
+
+                const userResult = await client.query(
+                    'SELECT wallet_balance FROM users WHERE user_id = $1 FOR UPDATE',
+                    [targetUserId]
+                );
+                if (userResult.rows.length === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ status: 'error', message: 'User not found' });
+                }
+
+                const currentBalance = toNumber(userResult.rows[0].wallet_balance ?? 0);
+                if (currentBalance < toNumber(card.minimum_coins)) {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({
+                        status: 'error',
+                        message: `This card requires at least ${card.minimum_coins} coins in your wallet.`,
+                    });
+                }
+                if (currentBalance < targetAmount) {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({ status: 'error', message: 'Insufficient wallet balance' });
+                }
+
+                const updateResult = await client.query(
+                    'UPDATE users SET wallet_balance = wallet_balance - $1 WHERE user_id = $2 RETURNING wallet_balance',
+                    [targetAmount, targetUserId]
+                );
+                const newBalance = toNumber(updateResult.rows[0]?.wallet_balance ?? 0);
+
+                const withdrawalResult = await client.query(
+                    `INSERT INTO withdrawals
+                        (user_id, amount_coins, amount_in_rupees, method, upi_id, qr_code_url, redeem_card_id, status)
+                     VALUES ($1, $2, $3, 'gift_card', '', '', $4, 'pending') RETURNING *`,
+                    [targetUserId, targetAmount, toNumber(card.denomination_inr), cardId]
+                );
+
+                await client.query(
+                    'INSERT INTO transactions (user_id, amount, transaction_type, source, balance_after) VALUES ($1, $2, $3, $4, $5)',
+                    [targetUserId, -targetAmount, 'withdrawal', `Gift card redemption: ${card.title}`, newBalance]
+                );
+
+                await client.query('COMMIT');
+                transactionStarted = false;
+
+                return res.status(200).json({
+                    status: 'success',
+                    message: 'Redemption request submitted. The admin will send your voucher after review.',
+                    withdrawal: withdrawalResult.rows[0],
+                    new_balance: newBalance,
+                });
             }
-            const card = cardResult.rows[0];
-            const targetAmount = toNumber(card.coins_required);
+
+            // Direct UPI / QR withdrawal (minimum 2500 coins = ₹25)
+            if (!Number.isSafeInteger(requestedCoins) || requestedCoins < 2500 || requestedCoins > 1_000_000) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Minimum UPI withdrawal is 2,500 Brick Coins (₹25).',
+                });
+            }
+            if ((!upiId && !qrCodeUrl) ||
+                upiId.length > 120 ||
+                (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(upiId)) ||
+                (qrCodeUrl && !/^https:\/\/[^\s]+$/i.test(qrCodeUrl))) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Enter a valid UPI ID or upload a QR code image.',
+                });
+            }
 
             const userResult = await client.query(
                 'SELECT wallet_balance FROM users WHERE user_id = $1 FOR UPDATE',
@@ -572,36 +641,36 @@ export const UserController = {
                 await client.query('ROLLBACK');
                 return res.status(404).json({ status: 'error', message: 'User not found' });
             }
-
             const currentBalance = toNumber(userResult.rows[0].wallet_balance ?? 0);
-            if (currentBalance < toNumber(card.minimum_coins)) {
+            if (currentBalance < 2500) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({
                     status: 'error',
-                    message: `This card requires at least ${card.minimum_coins} coins in your wallet.`,
+                    message: 'You need at least 2,500 Brick Coins (₹25) to withdraw via UPI.',
                 });
             }
-            if (currentBalance < targetAmount) {
+            if (currentBalance < requestedCoins) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ status: 'error', message: 'Insufficient wallet balance' });
             }
 
             const updateResult = await client.query(
                 'UPDATE users SET wallet_balance = wallet_balance - $1 WHERE user_id = $2 RETURNING wallet_balance',
-                [targetAmount, targetUserId]
+                [requestedCoins, targetUserId]
             );
             const newBalance = toNumber(updateResult.rows[0]?.wallet_balance ?? 0);
+            const amountInRupees = Number((requestedCoins / 100).toFixed(2));
 
             const withdrawalResult = await client.query(
                 `INSERT INTO withdrawals
-                    (user_id, amount_coins, amount_in_rupees, method, upi_id, qr_code_url, redeem_card_id, status)
-                 VALUES ($1, $2, $3, 'upi', $4, $5, $6, 'pending') RETURNING *`,
-                [targetUserId, targetAmount, toNumber(card.denomination_inr), upiId, qrCodeUrl, cardId]
+                    (user_id, amount_coins, amount_in_rupees, method, upi_id, qr_code_url, status)
+                 VALUES ($1, $2, $3, 'upi', $4, $5, 'pending') RETURNING *`,
+                [targetUserId, requestedCoins, amountInRupees, upiId, qrCodeUrl]
             );
 
             await client.query(
                 'INSERT INTO transactions (user_id, amount, transaction_type, source, balance_after) VALUES ($1, $2, $3, $4, $5)',
-                [targetUserId, -targetAmount, 'withdrawal', `Gift card redemption: ${card.title}`, newBalance]
+                [targetUserId, -requestedCoins, 'withdrawal', `UPI withdrawal${upiId ? ` (${upiId})` : ''}`, newBalance]
             );
 
             await client.query('COMMIT');
@@ -609,7 +678,7 @@ export const UserController = {
 
             return res.status(200).json({
                 status: 'success',
-                message: 'Redemption request submitted. The admin will send your voucher after review.',
+                message: 'UPI withdrawal request submitted. Admin will process your payout shortly.',
                 withdrawal: withdrawalResult.rows[0],
                 new_balance: newBalance,
             });
