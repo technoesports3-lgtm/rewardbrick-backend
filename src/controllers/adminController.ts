@@ -737,7 +737,7 @@ export const AdminController = {
             safeTitle.length < 2 || safeTitle.length > 80 ||
             !Number.isSafeInteger(denomination_inr) || denomination_inr < 1 || denomination_inr > 10000 ||
             !Number.isSafeInteger(coinsRequired) ||
-            !Number.isSafeInteger(safeMinimum) || safeMinimum < coinsRequired || safeMinimum > 2000000 ||
+            !Number.isSafeInteger(safeMinimum) || safeMinimum < 2500 || safeMinimum < coinsRequired || safeMinimum > 2000000 ||
             !validOptionalWebUrl(safeImageUrl) ||
             !Number.isSafeInteger(sort_order) || sort_order < 0 || sort_order > 10000 ||
             typeof is_active !== 'boolean') {
@@ -1116,7 +1116,7 @@ export const AdminController = {
             const [result, count] = await Promise.all([
                 pool.query(
                     `SELECT w.id, w.user_id, u.full_name, u.email, w.amount_coins,
-                            w.method, w.upi_id, w.redeem_card_id, rc.title AS card_title,
+                            w.method, w.upi_id, w.qr_code_url, w.redeem_card_id, rc.title AS card_title,
                             rc.denomination_inr, w.voucher_reference, w.status,
                             w.created_at, w.completed_at
                      FROM withdrawals w

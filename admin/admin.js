@@ -483,7 +483,7 @@
       <tbody>${data.withdrawals.map((item) => `<tr>
         <td><strong>${escapeHtml(item.full_name || "User")}</strong><span class="subline">${escapeHtml(item.email || item.user_id)}</span></td>
         <td>${number(item.amount_coins)} coins</td>
-        <td>${escapeHtml(item.card_title || item.method)}<span class="subline">₹${number(item.denomination_inr)} card · ${number(item.amount_coins)} coins</span>${item.voucher_reference ? `<span class="subline">Voucher: ${escapeHtml(item.voucher_reference)}</span>` : ""}</td>
+        <td>${escapeHtml(item.card_title || item.method)}<span class="subline">₹${number(item.denomination_inr)} card · ${number(item.amount_coins)} coins</span>${item.upi_id ? `<span class="subline">UPI: ${escapeHtml(item.upi_id)}</span>` : ""}${item.qr_code_url ? `<span class="subline"><a href="${escapeHtml(item.qr_code_url)}" target="_blank" rel="noopener">View QR code</a></span>` : ""}${item.voucher_reference ? `<span class="subline">Voucher: ${escapeHtml(item.voucher_reference)}</span>` : ""}</td>
         <td>${escapeHtml(date(item.created_at))}</td><td><span class="badge ${item.status === "pending" ? "warn" : item.status === "failed" ? "off" : ""}">${escapeHtml(item.status)}</span></td>
         <td>${item.status === "pending" ? `<div class="actions"><button class="button small-button" data-withdrawal="${item.id}" data-next="completed">Send voucher</button><button class="button small-button danger" data-withdrawal="${item.id}" data-next="failed">Fail &amp; refund</button></div>` : "—"}</td>
       </tr>`).join("") || `<tr><td colspan="6" class="empty">No withdrawal requests found.</td></tr>`}</tbody></table></div>
@@ -785,7 +785,7 @@
     redeemCardForm.elements.title.value = card?.title || "";
     redeemCardForm.elements.image_url.value = card?.image_url || "";
     redeemCardForm.elements.denomination_inr.value = card?.denomination_inr || "";
-    redeemCardForm.elements.minimum_coins.value = card?.minimum_coins ?? 1000;
+    redeemCardForm.elements.minimum_coins.value = card?.minimum_coins ?? 2500;
     redeemCardForm.elements.sort_order.value = card?.sort_order ?? 0;
     redeemCardForm.elements.is_active.checked = card?.is_active ?? true;
     document.querySelector("#redeem-card-dialog-title").textContent = card ? "Edit gift card" : "Add gift card";
@@ -1052,30 +1052,30 @@
         method: id ? "PUT" : "POST",
         body: JSON.stringify(body),
       });
-      socialLinkForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const values = new FormData(socialLinkForm);
-        const id = socialLinkForm.elements.id.value;
-        const body = {
-          title: values.get("title"),
-          image_url: values.get("image_url"),
-          link_url: values.get("link_url"),
-          sort_order: Number(values.get("sort_order")),
-          is_active: socialLinkForm.elements.is_active.checked,
-        };
-        try {
-          await api(id ? `/social-links/${id}` : "/social-links", {
-            method: id ? "PUT" : "POST",
-            body: JSON.stringify(body),
-          });
-          socialLinkDialog.close();
-          notify("Social link saved.");
-          renderSocialLinks().catch(showError);
-        } catch (error) { notify(error.message, true); }
-      });
       affiliateDialog.close();
       notify("Affiliate post saved.");
       renderAffiliatePosts().catch(showError);
+    } catch (error) { notify(error.message, true); }
+  });
+  socialLinkForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = new FormData(socialLinkForm);
+    const id = socialLinkForm.elements.id.value;
+    const body = {
+      title: values.get("title"),
+      image_url: values.get("image_url"),
+      link_url: values.get("link_url"),
+      sort_order: Number(values.get("sort_order")),
+      is_active: socialLinkForm.elements.is_active.checked,
+    };
+    try {
+      await api(id ? `/social-links/${id}` : "/social-links", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+      socialLinkDialog.close();
+      notify("Social link saved.");
+      renderSocialLinks().catch(showError);
     } catch (error) { notify(error.message, true); }
   });
   redeemCardForm.addEventListener("submit", async (event) => {

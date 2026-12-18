@@ -155,6 +155,7 @@ export const ensureDatabaseSchema = async () => {
             amount_in_rupees NUMERIC(12,2) NOT NULL DEFAULT 0,
             method TEXT NOT NULL DEFAULT 'upi',
             upi_id TEXT,
+            qr_code_url TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'pending',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             completed_at TIMESTAMPTZ
@@ -335,6 +336,7 @@ export const ensureDatabaseSchema = async () => {
             ADD COLUMN IF NOT EXISTS amount_in_rupees NUMERIC(12,2) NOT NULL DEFAULT 0,
             ADD COLUMN IF NOT EXISTS method TEXT NOT NULL DEFAULT 'upi',
             ADD COLUMN IF NOT EXISTS upi_id TEXT,
+            ADD COLUMN IF NOT EXISTS qr_code_url TEXT NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
             ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ,
@@ -502,12 +504,22 @@ export const ensureDatabaseSchema = async () => {
         await pool.query(
             `UPDATE redeem_cards
              SET coins_required = denomination_inr * 100,
-                 minimum_coins = GREATEST(minimum_coins, denomination_inr * 100),
+                 minimum_coins = GREATEST(minimum_coins, denomination_inr * 100, 2500),
                  updated_at = NOW()
              WHERE coins_required <> denomination_inr * 100
-                OR minimum_coins < denomination_inr * 100`
+                OR minimum_coins < denomination_inr * 100
+                OR minimum_coins < 2500`
         );
     }
+    await pool.query(
+        `INSERT INTO redeem_cards
+            (title, denomination_inr, coins_required, minimum_coins, image_url, sort_order, is_active)
+         SELECT 'Free Fire ₹25', 25, 2500, 2500, '', 0, TRUE
+         WHERE NOT EXISTS (
+            SELECT 1 FROM redeem_cards
+            WHERE LOWER(title) LIKE '%free fire%' AND denomination_inr = 25
+         )`
+    );
     const cleanupDemoBanners = await pool.query(
         `INSERT INTO dashboard_banner_cleanup_migration DEFAULT VALUES
          ON CONFLICT DO NOTHING RETURNING id`

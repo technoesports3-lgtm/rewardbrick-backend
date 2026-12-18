@@ -477,6 +477,7 @@ export const UserController = {
                            NULL::TEXT AS voucher_reference
                     FROM transactions t
                     WHERE t.user_id = $1
+                      AND t.transaction_type <> 'withdrawal'
                     UNION ALL
                     SELECT 'withdrawal'::TEXT AS activity_type,
                            w.id::TEXT AS activity_id,
@@ -531,9 +532,20 @@ export const UserController = {
         try {
             const targetUserId = req.auth?.userId ?? '';
             const cardId = Number(req.body?.redeem_card_id);
+            const upiId = typeof req.body?.upi_id === 'string' ? req.body.upi_id.trim() : '';
+            const qrCodeUrl = typeof req.body?.qr_code_url === 'string' ? req.body.qr_code_url.trim() : '';
 
             if (!targetUserId || !Number.isSafeInteger(cardId) || cardId < 1) {
                 return res.status(400).json({ status: 'error', message: 'A user and valid redemption card are required.' });
+            }
+            if ((!upiId && !qrCodeUrl) ||
+                upiId.length > 120 ||
+                (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(upiId)) ||
+                (qrCodeUrl && !/^https:\/\/[^\\s]+$/i.test(qrCodeUrl))) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Enter a valid UPI ID or upload a valid QR code.',
+                });
             }
 
             client = await pool.connect();
@@ -582,9 +594,9 @@ export const UserController = {
 
             const withdrawalResult = await client.query(
                 `INSERT INTO withdrawals
-                    (user_id, amount_coins, amount_in_rupees, method, redeem_card_id, status)
-                 VALUES ($1, $2, $3, 'gift_card', $4, 'pending') RETURNING *`,
-                [targetUserId, targetAmount, toNumber(card.denomination_inr), cardId]
+                    (user_id, amount_coins, amount_in_rupees, method, upi_id, qr_code_url, redeem_card_id, status)
+                 VALUES ($1, $2, $3, 'upi', $4, $5, $6, 'pending') RETURNING *`,
+                [targetUserId, targetAmount, toNumber(card.denomination_inr), upiId, qrCodeUrl, cardId]
             );
 
             await client.query(
