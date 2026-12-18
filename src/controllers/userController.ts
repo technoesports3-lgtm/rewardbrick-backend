@@ -534,7 +534,9 @@ export const UserController = {
             const hasCardId = req.body?.redeem_card_id !== undefined && req.body?.redeem_card_id !== null && req.body?.redeem_card_id !== '';
             const cardId = hasCardId ? Number(req.body.redeem_card_id) : null;
             const upiId = typeof req.body?.upi_id === 'string' ? req.body.upi_id.trim() : '';
-            const qrCodeUrl = typeof req.body?.qr_code_url === 'string' ? req.body.qr_code_url.trim() : '';
+            const qrCodeUrl = typeof (req.body?.qr_code_url ?? req.body?.qr_image) === 'string'
+                ? String(req.body?.qr_code_url ?? req.body?.qr_image).trim()
+                : '';
             const requestedCoins = Number(req.body?.amount_coins ?? req.body?.amount ?? 0);
 
             if (!targetUserId) {
