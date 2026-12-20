@@ -493,17 +493,18 @@ export const AdminController = {
         const safeMessage = typeof message === 'string' ? message.trim() : '';
         const safePromoCode = typeof promo_code === 'string' ? promo_code.trim() : '';
         const safeImageUrl = image_url == null ? '' : image_url;
+        const safeDestinationUrl = destination_url == null ? '' : String(destination_url).trim();
         if ((postId !== null && (!Number.isSafeInteger(postId) || postId < 1)) ||
             safeTitle.length < 2 || safeTitle.length > 120 ||
             safeMessage.length > 2000 ||
             safePromoCode.length > 120 ||
             !validOptionalWebUrl(safeImageUrl) ||
-            !validWebUrl(destination_url) ||
+            !validOptionalWebUrl(safeDestinationUrl) ||
             !Number.isSafeInteger(sort_order) || sort_order < 0 || sort_order > 10000 ||
             typeof is_active !== 'boolean') {
             return res.status(400).json({
                 status: 'error',
-                message: 'Check the title, message, HTTPS image and destination URLs, order, and active status.',
+                message: 'Check the title, message, optional HTTPS image/destination URLs, order, and active status.',
             });
         }
 
@@ -515,7 +516,7 @@ export const AdminController = {
                     `INSERT INTO affiliate_posts
                         (title, message, promo_code, image_url, destination_url, sort_order, is_active)
                      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-                    [safeTitle, safeMessage, safePromoCode, safeImageUrl, destination_url, sort_order, is_active]
+                    [safeTitle, safeMessage, safePromoCode, safeImageUrl, safeDestinationUrl, sort_order, is_active]
                 )
                 : await client.query(
                     `UPDATE affiliate_posts
@@ -524,7 +525,7 @@ export const AdminController = {
                          updated_at = NOW()
                      WHERE id = $8 RETURNING *`,
                     [safeTitle, safeMessage, safePromoCode, safeImageUrl,
-                        destination_url, sort_order, is_active, postId]
+                        safeDestinationUrl, sort_order, is_active, postId]
                 );
             if (saved.rowCount === 0) {
                 await client.query('ROLLBACK');
